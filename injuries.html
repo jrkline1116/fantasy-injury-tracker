@@ -1,133 +1,18 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NFL Injury Report Today · Fantasy Injury Assist</title>
-<meta name="description" content="Live NFL injury report for fantasy football: every questionable, doubtful, out and IR player, with practice participation and next game. Filter by team, position or status. Updates automatically.">
-<link rel="canonical" href="https://fantasyinjuryassist.com/injuries.html">
-<meta name="theme-color" content="#15202B">
-<meta property="og:type" content="website">
-<meta property="og:url" content="https://fantasyinjuryassist.com/injuries.html">
-<meta property="og:title" content="NFL Injury Report · Fantasy Injury Assist">
-<meta property="og:description" content="Every questionable, doubtful, out and IR fantasy player, with practice reports. Filter by team, position or status. Updates automatically.">
-<meta property="og:image" content="https://fantasyinjuryassist.com/icons/og-image.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="google-adsense-account" content="ca-pub-5134360334819238">
-<link rel="icon" type="image/svg+xml" href="icons/logo.svg">
-<link rel="icon" type="image/png" href="icons/icon-96.png">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css">
-<style>
-  body{padding-bottom:24px}
-  .wide{max-width:880px}
-  .titlebar a{color:inherit;text-decoration:none}
-  .topnav{display:flex;gap:14px;font-size:.9rem;font-weight:600;padding:0 0 10px}
-  .topnav a{text-decoration:none}
-  .topnav a[aria-current]{color:var(--ink);text-decoration:underline;text-underline-offset:4px}
-  .ir-head h2{font-size:2rem;margin:18px 0 6px}
-  .ir-head p{margin:0 0 10px;max-width:42em}
-  .legend{display:grid;gap:8px}
-  .legend dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:start}
-  .legend dt{padding-top:2px}
-  .legend dd{margin:0;font-size:.93rem}
-  .ctabox{background:var(--surface);border:1.5px solid var(--brand);border-radius:10px;padding:14px 16px;margin:22px 0}
-  .ctabox h3{font:700 1.2rem/1.1 var(--cond);margin:0 0 6px}
-  .ctabox p{margin:0 0 10px;font-size:.93rem}
-  .ctabox .btn{text-decoration:none;display:inline-block}
-  .prose p{font-size:.95rem;max-width:44em}
-</style>
+<link rel="canonical" href="https://fantasyfootballassist.com/injury/">
+
+<script>var to='https://fantasyfootballassist.com/injury/'+location.search+location.hash;location.replace(to);</script>
+<meta http-equiv="refresh" content="0; url=https://fantasyfootballassist.com/injury/">
+<style>body{font:17px/1.5 system-ui,sans-serif;max-width:34em;margin:12vh auto;padding:0 20px;color:#17202b;background:#eef1f4}a{color:#1f4e8c}li{margin:.4em 0}@media(prefers-color-scheme:dark){body{color:#e7edf3;background:#0f151c}a{color:#8db8ee}}</style>
 </head>
 <body>
-<header>
-  <div class="wrap wide">
-    <div class="titlebar"><h1><a href="./">Fantasy Injury Assist</a></h1></div>
-    <nav class="topnav" aria-label="Site">
-      <a href="injuries.html" aria-current="page">Injury report</a>
-      <a href="guides/">Guides</a>
-      <a href="about.html">About</a>
-      <a href="./">Get alerts</a>
-    </nav>
-  </div>
-</header>
-
-<main class="wrap wide">
-  <section class="ir-head">
-    <h2>NFL Injury Report</h2>
-    <p>Every fantasy-relevant player (QB, RB, WR, TE, K) currently listed as questionable, doubtful, out, on injured reserve or suspended, with this week's practice participation and his team's next game. Filter by team, position or status, search a player, or sort by the latest change or next game. Tap a player for his injury, practice days and status history.</p>
-  </section>
-
-  <div id="report"></div>
-  <noscript><p class="sub" style="margin-top:10px">The live report needs JavaScript turned on. The guide below explains every designation.</p></noscript>
-
-  <div class="ctabox">
-    <h3>Want this for just your team?</h3>
-    <p>Fantasy Injury Assist sends a free push alert the minute one of your players changes status, plus heads-ups on the players they depend on: a receiver's quarterback, a running back's backup.</p>
-    <a class="btn" href="./">Get free alerts</a>
-  </div>
-
-  <section class="landing prose" aria-labelledby="howTitle" style="display:block">
-    <h2 class="lh" id="howTitle">How to read this report</h2>
-    <div class="legend panel" style="padding:14px 16px">
-      <dl>
-        <dt><span class="st Q sm">Q</span></dt><dd><b>Questionable.</b> Uncertain to play. Most questionable players do suit up, so this alone isn't a reason to bench someone. Watch the Friday practice line and the inactives list 90 minutes before kickoff.</dd>
-        <dt><span class="st D sm">D</span></dt><dd><b>Doubtful.</b> Unlikely to play. Treat him as out and have your backup ready. The rare doubtful player who does play is often limited.</dd>
-        <dt><span class="st O sm">O</span></dt><dd><b>Out.</b> Will not play this week. Bench him and pick up a replacement if you need one.</dd>
-        <dt><span class="st IR sm">IR</span></dt><dd><b>Injured reserve.</b> Out for at least several weeks. If your league has an IR slot, move him there to free a roster spot.</dd>
-        <dt><span class="st SUS sm">SUS</span></dt><dd><b>Suspended.</b> Not injured, but not eligible to play until the suspension ends.</dd>
-      </dl>
-    </div>
-
-    <h2 class="lh">Practice participation</h2>
-    <p>Teams report each player's practice status on Wednesday, Thursday and Friday (earlier in Thursday-game weeks). The chips next to each player show those days in order:</p>
-    <div class="legend panel" style="padding:14px 16px">
-      <dl>
-        <dt><span class="pc"><span class="DNP">DNP</span></span></dt><dd><b>Did not practice.</b> A DNP on Wednesday is common for veterans and isn't alarming by itself. A DNP on Friday is a strong sign he sits.</dd>
-        <dt><span class="pc"><span class="LP">LP</span></span></dt><dd><b>Limited.</b> Did part of practice. Limited all week usually ends in a questionable tag and a game-time decision.</dd>
-        <dt><span class="pc"><span class="FP">FP</span></span></dt><dd><b>Full.</b> Did the whole practice. A player who finishes the week with a full session almost always plays.</dd>
-      </dl>
-    </div>
-    <p>The trend matters more than any one day. DNP → LP → FP means he's getting healthier as the game approaches. FP → LP or LP → DNP late in the week is a warning sign, even if the final designation is only questionable.</p>
-
-    <h2 class="lh">When things change</h2>
-    <p>Final designations come out with Friday's report for Sunday games (a day earlier for Thursday and Saturday games, and Saturday for Monday night). The last word is the inactives list, released about 90 minutes before each kickoff: a questionable player who isn't on it is playing. This page refreshes on its own every two minutes while it's open, and a player who just changed is highlighted.</p>
-
-    <h2 class="lh">Where the data comes from</h2>
-    <p>Designations come from public NFL injury reports and team depth charts, checked every 2 minutes within 3 hours of a game and every 15 minutes otherwise. Practice participation is read from each team's daily report. Players who are fully healthy aren't listed. Only fantasy positions are shown; team defenses are covered on our sister site, <a href="https://fantasydefenseassist.com/">Fantasy Defense Assist</a>.</p>
-  </section>
-
-  <aside class="adwrap" id="adbox" hidden aria-label="Advertisement"></aside>
-
-  <p class="foot sub"><a href="./">Fantasy Injury Assist</a> · <a href="guides/">Guides</a> · <a href="about.html">About</a> · <a href="contact.html">Contact</a> · <a href="privacy.html">Privacy policy</a> · <a href="mailto:support@fantasyinjuryassist.com">support@fantasyinjuryassist.com</a> · <a href="https://buymeacoffee.com/jrkline1116" target="_blank" rel="noopener">Buy me a coffee</a></p>
-  <p class="foot sub">Also from us: <a href="https://fantasydefenseassist.com/" target="_blank" rel="noopener">Fantasy Defense Assist</a> (weekly D/ST rankings) · <a href="https://fantasyleaguehistoryassist.com/" target="_blank" rel="noopener">Fantasy League History Assist</a> (your league's all-time records)</p>
-</main>
-
-<script src="config.js"></script>
-<script src="injuries.js"></script>
-<script>
-  InjuryReport.create({ urlState: true }).attach(document.getElementById("report"));
-  // One ad, created once and never re-rendered. Never in the Google Play app.
-  (function () {
-    var CFG = window.FIT_CONFIG || {}, play = false;
-    try {
-      if (document.referrer.indexOf("android-app://") === 0) sessionStorage.setItem("fit-play", "1");
-      play = sessionStorage.getItem("fit-play") === "1";
-    } catch (e) { /* ignore */ }
-    if (!CFG.ADSENSE_CLIENT || !CFG.ADSENSE_SLOT || play) return;
-    var box = document.getElementById("adbox");
-    box.innerHTML = '<div class="adlabel">Advertisement</div><ins class="adsbygoogle" style="display:block" data-ad-client="' + CFG.ADSENSE_CLIENT + '" data-ad-slot="' + CFG.ADSENSE_SLOT + '" data-ad-format="auto" data-full-width-responsive="true"></ins>';
-    box.hidden = false;
-    var js = document.createElement("script");
-    js.async = true; js.crossOrigin = "anonymous";
-    js.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=" + encodeURIComponent(CFG.ADSENSE_CLIENT);
-    document.head.appendChild(js);
-    try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch (e) { /* ad blocker */ }
-  })();
-</script>
+<h1>This page has moved</h1>
+<p>It's now at <a id="go" href="https://fantasyfootballassist.com/injury/">fantasyfootballassist.com</a>.</p>
+<script>document.getElementById('go').href=to</script>
 </body>
 </html>
