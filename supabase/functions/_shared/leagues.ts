@@ -217,6 +217,35 @@ export async function fetchSleeperWeek(admin: Admin, league: any, week: number):
   return out;
 }
 
+/** Your linked leagues, for League History's list (not Yahoo). */
+export async function linkedLeagues(admin: Admin, userId: string) {
+  const { data, error } = await admin.from("user_teams").select("id,name,league_teams(leagues(name,platform,external_id))").eq("user_id", userId).not("league_team_id", "is", null).order("sort").order("created_at");
+  if (error) throw error;
+  const seen = new Set<string>();
+  return { leagues: ((data ?? []) as any[]).map((u) => ({ u, l: u.league_teams?.leagues })).filter(({ l }) => l && l.platform !== "yahoo" && !seen.has(l.platform + l.external_id) && seen.add(l.platform + l.external_id))
+    .map(({ u, l }) => ({ teamId: u.id, team: u.name, league: l.name, platform: l.platform, externalId: l.external_id })) };
+}
+
+/** League History for a linked ESPN league, using its saved login. The login goes server to server and never to the browser. */
+export async function leagueHistory(admin: Admin, userId: string, body: any): Promise<{ status: number; body: any }> {
+  const call = String(body.call ?? ""), info = await leagueInfo(admin, userId, String(body.teamId ?? ""));
+  if (!info || info.platform !== "espn" || !["load", "refresh", "moves"].includes(call)) return { status: 400, body: { error: "That league isn't linked to your account." } };
+  const payload: Record<string, unknown> = { action: call };
+  if (call === "load") Object.assign(payload, { platform: "espn", league: String(info.externalId) });
+  else {
+    // only this league's own page, so a saved login can't be pointed at a different league
+    const { data: row } = await admin.from("flha_leagues").select("slug").eq("slug", String(body.slug ?? "")).eq("platform", "espn").eq("ext_id", String(info.externalId)).maybeSingle();
+    if (!row) return { status: 404, body: { error: "That league link doesn't match your linked league." } };
+    payload.slug = row.slug;
+  }
+  const { data: sec } = await admin.from("league_secrets").select("ciphertext").eq("league_id", info.leagueId).maybeSingle();
+  if (sec?.ciphertext) Object.assign(payload, await decryptJson<EspnCreds>(sec.ciphertext));
+  const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/league-history`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+  const out = await r.json().catch(() => ({ error: "Something went wrong." }));
+  if (out.private) out.error = "ESPN didn't accept the saved login for this league. Reconnect it on the Injury page, then try again.";
+  return { status: r.status, body: out };
+}
+
 /** Which defenses and running backs are rostered in each of a person's linked leagues (not Yahoo). */
 export async function takenPlayers(admin: Admin, userId: string) {
   const { data: uts, error } = await admin.from("user_teams").select("id,name,league_team_id, league_teams(league_id, leagues(name,platform,synced_at))").eq("user_id", userId).not("league_team_id", "is", null).order("sort").order("created_at");
