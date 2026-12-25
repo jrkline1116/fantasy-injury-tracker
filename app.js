@@ -49,7 +49,7 @@ function readHash() {
   const y = h.match(/^yahoo=(ok|err:(.*))$/);
   const e = h.match(/^espn=([A-Za-z0-9_-]+)$/);
   if (e) {
-    // sent by the ESPN bookmark: league id + login cookies. Kept in memory only, and wiped from the address bar right away.
+    // sent by the ESPN bookmark or the ESPN Connect extension: league id + login cookies. Kept in memory only, and wiped from the address bar right away.
     try {
       const d = JSON.parse(atob(e[1].replace(/-/g, "+").replace(/_/g, "/")));
       S.pendingEspn = { league: `https://fantasy.espn.com/football/league?leagueId=${String(d.l).replace(/\D/g, "")}`, s2: String(d.s || ""), sw: String(d.w || "") };
@@ -651,7 +651,7 @@ function espnBookmarklet() {
 function espnFromBookmark() {
   const p = S.pendingEspn; S.pendingEspn = null;
   if (!p) return;
-  if (p.bad || !p.s2 || !p.sw) return openDlg(`<h3>Link an ESPN league</h3><p class="err">The bookmark didn't send a complete ESPN login. Open your league on fantasy.espn.com while signed in, then click the bookmark again.</p>`);
+  if (p.bad || !p.s2 || !p.sw) return openDlg(`<h3>Link an ESPN league</h3><p class="err">ESPN didn't send a complete login. Open your league on fantasy.espn.com while signed in, then click the bookmark or extension again.</p>`);
   // linking again also refreshes the saved login for a league that's already linked
   espnDlg({ league: p.league, s2: p.s2, sw: p.sw, private: true, fromBookmark: true });
 }
@@ -662,7 +662,7 @@ function espnDlg(prefill = {}) {
     `<div class="tipbox">Someone in your league already linked it? Ask them for the <b>invite link</b> instead. You won't need any of this.</div>
     <p class="sub">Most leagues take one step: paste the league's address and tap <b>Link league</b>. If your league is private, the app will say so and show two ways to finish.</p>`}
 
-    ${prefill.fromBookmark ? `<p class="tipbox"><b>Filled in from ESPN.</b> Your league and ESPN login came from the bookmark. Tap <b>${prefill.reconnect ? "Reconnect" : "Link league"}</b> to finish.</p>` : ""}
+    ${prefill.fromBookmark ? `<p class="tipbox"><b>Filled in from ESPN.</b> Your league and ESPN login came straight from ESPN. Tap <b>${prefill.reconnect ? "Reconnect" : "Link league"}</b> to finish.</p>` : ""}
     <div class="stepnum">Step 1 · Your league's address</div>
     <label class="f" for="elg">League URL</label>
     <input type="text" id="elg" placeholder="https://fantasy.espn.com/football/league?leagueId=…" value="${esc(prefill.league || "")}" ${prefill.reconnect ? "readonly" : ""} autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -682,7 +682,15 @@ function espnDlg(prefill = {}) {
         <p>It takes them about 30 seconds on ESPN's website: <b>LM Tools → Basic Settings → Edit → Make League Viewable to Public → Yes → Save</b>. Rosters become viewable to anyone with the league link. Nothing else about the league changes.</p>
         <div class="actions"><button class="btn small" data-act="askCommish">Send your commissioner the steps</button></div>
         <p class="sub">Once they've done it, come back and tap <b>Link league</b> with just the address. No cookies needed.</p></details>`}
-      ${prefill.fromBookmark ? "" : `<details class="howto" open><summary><b>${prefill.reconnect ? "Easiest:" : "Option B (easiest on a computer):"}</b> the one-click ESPN bookmark</summary>
+      ${prefill.fromBookmark || !CFG.ESPN_EXTENSION_URL ? "" : `<details class="howto" open><summary><b>${prefill.reconnect ? "Easiest:" : "Option B (easiest on a computer):"}</b> the ESPN Connect Chrome extension</summary>
+        <ol>
+          <li>On a computer, in Chrome or Edge, add <a href="${esc(CFG.ESPN_EXTENSION_URL)}" target="_blank" rel="noopener"><b>Fantasy Assist: ESPN Connect</b></a> from the Chrome Web Store.</li>
+          <li>Click the puzzle-piece icon in the toolbar and pin it so it's one click away.</li>
+          <li>Go to <b>fantasy.espn.com</b> and sign in.</li>
+          <li>Click the extension's icon, pick your league, then pick <b>Fantasy Injury Assist</b>. This app opens with everything filled in. Tap <b>${prefill.reconnect ? "Reconnect" : "Link league"}</b>.</li>
+        </ol>
+        <p class="sub">The extension only reads your two ESPN login cookies when you click it, and only hands them to the app you pick.</p></details>`}
+      ${prefill.fromBookmark ? "" : `<details class="howto" ${CFG.ESPN_EXTENSION_URL ? "" : "open"}><summary><b>${CFG.ESPN_EXTENSION_URL ? "No extension? Use" : prefill.reconnect ? "Easiest:" : "Option B (easiest on a computer):"}</b> the one-click ESPN bookmark</summary>
         <ol>
           <li>On a computer, in Chrome or Edge, press <b>Ctrl + Shift + B</b> (Mac: <b>Cmd + Shift + B</b>) to show the bookmarks bar.</li>
           <li>Drag this button onto the bookmarks bar: <a class="btn small" style="text-decoration:none;display:inline-block;cursor:grab" href="${esc(espnBookmarklet())}" data-act="bmHelp">Link to Injury Assist</a></li>

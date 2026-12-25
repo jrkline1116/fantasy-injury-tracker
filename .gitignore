@@ -19,3 +19,5 @@ supabase/.branches/
 *.jks
 *.aab
 *.apk
+
+chrome-extension/*.zip

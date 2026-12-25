@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Fantasy Assist: ESPN Connect",
+  "short_name": "ESPN Connect",
+  "version": "1.0.0",
+  "description": "Link your ESPN fantasy football league to Fantasy Injury Assist or Fantasy League History Assist in one click.",
+  "homepage_url": "https://fantasyinjuryassist.com/",
+  "action": {
+    "default_title": "Send your ESPN league to Fantasy Assist",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" }
+  },
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
+  "permissions": ["cookies"],
+  "host_permissions": ["https://*.espn.com/*"]
+}
