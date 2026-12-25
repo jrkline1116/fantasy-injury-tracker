@@ -11,7 +11,7 @@
 //   deleteAccount                                 erase the account and everything tied to it
 //   playerNews                                    latest news blurbs for one player (injury report details)
 import { addPlayersToTeam, adminClient, cors, deliver, json, loadUser, pregameLines, sendPush, statusAlerts, type Admin } from "../_shared/core.ts";
-import { claimTeam, leagueForInvite, leagueInfo, linkLeague, ReconnectError, sleeperUserLeagues, syncLeague, takenPlayers, linkedLeagues, leagueHistory, yahooAuthUrl, yahooConnected, yahooDiagnose, yahooUserLeagues } from "../_shared/leagues.ts";
+import { claimTeam, isPublicLeague, leagueForInvite, leagueInfo, linkLeague, ReconnectError, sleeperUserLeagues, syncLeague, takenPlayers, linkedLeagues, leagueHistory, yahooAuthUrl, yahooConnected, yahooDiagnose, yahooUserLeagues } from "../_shared/leagues.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -88,9 +88,11 @@ Deno.serve(async (req) => {
         return json(await syncLeague(admin, league, { quiet: true }));
       }
       case "releaseClaim": {
-        const { data: lt } = await admin.from("league_teams").select("id, leagues(linked_by)").eq("id", String(body.leagueTeamId)).maybeSingle();
+        const { data: lt } = await admin.from("league_teams").select("id, leagues(linked_by,platform,external_id,season)").eq("id", String(body.leagueTeamId)).maybeSingle();
         if (!lt || (lt as any).leagues?.linked_by !== user.id) return json({ error: "Only the person who linked the league can release teams." }, 403);
-        await admin.from("user_teams").update({ league_team_id: null }).eq("league_team_id", lt.id);
+        // In a public league anyone can be the first to link it, so that can't give them power over other people's teams.
+        if (await isPublicLeague((lt as any).leagues)) return json({ error: "Teams in public leagues can't be released. More than one person can follow the same team, so nobody is blocked." }, 403);
+        await admin.from("user_teams").update({ league_team_id: null }).eq("league_team_id", lt.id).neq("user_id", user.id);
         return json({ ok: true });
       }
       case "unlinkTeam": {

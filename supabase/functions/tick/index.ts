@@ -53,14 +53,25 @@ Deno.serve(async (req) => {
   const now = new Date();
   const log: Record<string, unknown> = {};
   const state = await getState(admin);
-  const due = (key: string, minutes: number) => !state[key] || now.getTime() - new Date(state[key]).getTime() >= minutes * 60000 - 5000;
+  const due = (key: string, minutes: number) => !state.ran[key] || now.getTime() - new Date(state.ran[key]).getTime() >= minutes * 60000 - 5000;
+  // info records how each job is doing, so public.server_health() (migration 020) can tell when one keeps failing.
+  // bad_since is set as a job starts and cleared when it works, which also catches a run that gets cut off.
   const run = async (key: string, fn: () => Promise<unknown>) => {
-    try { await setState(admin, key, now); log[key] = await fn(); }
-    catch (e) { log[key] = `error: ${(e as Error).message ?? e}`; console.error(key, e); }
+    const prev = state.info[key] ?? {};
+    const open = { ok_at: prev.ok_at ?? null, bad_since: prev.bad_since ?? now.toISOString(), tries: (prev.tries ?? 0) + 1, error: prev.error ?? null };
+    try {
+      await setState(admin, key, now, open);
+      log[key] = await fn();
+      await admin.from("job_state").update({ info: { ok_at: now.toISOString() } }).eq("key", key);
+    } catch (e) {
+      const error = String((e as Error).message ?? e);
+      log[key] = `error: ${error}`; console.error(key, e);
+      await admin.from("job_state").update({ info: { ...open, error: error.slice(0, 300) } }).eq("key", key);
+    }
   };
 
   if (due("players", 20 * 60)) await run("players", () => syncPlayers(admin));
-  if (due("schedule", 180) || (state.schedule_failed && due("schedule", 15))) {
+  if (due("schedule", 180) || (state.ran.schedule_failed && due("schedule", 15))) {
     await run("schedule", async () => {
       try { const r = await syncSchedule(admin); await admin.from("job_state").delete().eq("key", "schedule_failed"); return r; }
       catch (e) { await setState(admin, "schedule_failed", now); throw e; }
@@ -73,13 +84,19 @@ Deno.serve(async (req) => {
   const games = gamesData ?? [];
   const hot = games.some((g) => { const k = new Date(g.kickoff).getTime(); return k - now.getTime() < 3 * 3600e3 && now.getTime() - k < 4 * 3600e3; });
 
-  if (due("injuries", hot ? 2 : 15)) await run("injuries", async () => pollInjuries(admin, now, !state.injuries, await weekContext(admin, now)));
+  if (due("injuries", hot ? 2 : 15)) await run("injuries", async () => pollInjuries(admin, now, !state.ran.injuries, await weekContext(admin, now)));
   await run("held", () => sendHeld(admin, now));
   if (games.some((g) => { const m = (new Date(g.kickoff).getTime() - now.getTime()) / 60000; return m > 0 && m <= 125; })) {
     await run("pregame", () => pregame(admin, now, games));
   }
   // Points to Win: every minute from the first kickoff until its games are over
-  if (games.some((g) => { const k = new Date(g.kickoff).getTime(); return k <= now.getTime(); })) await run("ptw", async () => ({ manual: await pointsToWin(admin, now, espnJson).catch((e) => `error: ${(e as Error).message}`), linked: await linkedTargets(admin, now, espnJson) }));
+  if (games.some((g) => { const k = new Date(g.kickoff).getTime(); return k <= now.getTime(); })) await run("ptw", async () => {
+    // each half runs even if the other fails, then a failure is reported
+    const [manual, linked] = await Promise.allSettled([pointsToWin(admin, now, espnJson), linkedTargets(admin, now, espnJson)]);
+    const bad = [manual, linked].find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
+    if (bad) throw bad.reason;
+    return { manual: (manual as any).value, linked: (linked as any).value };
+  });
   if (due("bye", 30)) await run("bye", () => byeWeek(admin, now, games));
   if (due("leagues", hot ? 30 : 180)) await run("leagues", async () => {
     const { data: leagues } = await admin.from("leagues").select("*").neq("status", "reconnect");
@@ -99,12 +116,12 @@ Deno.serve(async (req) => {
   return json({ ok: true, hot, log });
 });
 
-async function getState(admin: Admin): Promise<Record<string, string>> {
-  const { data } = await admin.from("job_state").select("key,ran_at");
-  return Object.fromEntries((data ?? []).map((r) => [r.key, r.ran_at]));
+async function getState(admin: Admin): Promise<{ ran: Record<string, string>; info: Record<string, any> }> {
+  const { data } = await admin.from("job_state").select("key,ran_at,info");
+  return { ran: Object.fromEntries((data ?? []).map((r) => [r.key, r.ran_at])), info: Object.fromEntries((data ?? []).map((r) => [r.key, r.info])) };
 }
-async function setState(admin: Admin, key: string, when: Date) {
-  await admin.from("job_state").upsert({ key, ran_at: when.toISOString() });
+async function setState(admin: Admin, key: string, when: Date, info: unknown = null) {
+  await admin.from("job_state").upsert({ key, ran_at: when.toISOString(), info });
 }
 
 /* ---------- players and depth charts from Sleeper ---------- */
