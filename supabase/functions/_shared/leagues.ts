@@ -110,8 +110,8 @@ export function normSwid(swid?: string) {
   return s.startsWith("{") ? s : `{${s}}`;
 }
 const ESPN_HOSTS = ["https://lm-api-reads.fantasy.espn.com", "https://fantasy.espn.com"];
-async function espnGet(leagueId: string, season: number, creds: EspnCreds) {
-  const path = `/apis/v3/games/ffl/seasons/${season}/segments/0/leagues/${leagueId}?view=mTeam&view=mRoster&view=mSettings`;
+async function espnGet(leagueId: string, season: number, creds: EspnCreds, views = "view=mTeam&view=mRoster&view=mSettings") {
+  const path = `/apis/v3/games/ffl/seasons/${season}/segments/0/leagues/${leagueId}?${views}`;
   const headers: Record<string, string> = { accept: "application/json", "user-agent": "FantasyInjuryTracker/1.0" };
   if (creds.espn_s2 && creds.swid) headers.cookie = `espn_s2=${creds.espn_s2}; SWID=${creds.swid}`;
   const tried: string[] = [];
@@ -160,6 +160,82 @@ export async function fetchEspn(leagueId: string, season: number, creds: EspnCre
     };
   });
   return { name: d.settings?.name ?? `ESPN league ${leagueId}`, teams };
+}
+
+/* ---------- this week's live matchups (Points to Win) ---------- */
+export type WeekTeam = { total: number; oppId: string | null; starters: { id: string; name: string; pos: string; team: string | null; points: number }[] };
+
+/** ESPN: every team's live total and starters, in the league's own scoring. Null if this matchup runs past this week. */
+export async function fetchEspnWeek(admin: Admin, league: any, week: number): Promise<Map<string, WeekTeam> | null> {
+  const { data: sec } = await admin.from("league_secrets").select("ciphertext").eq("league_id", league.id).maybeSingle();
+  const creds = sec?.ciphertext ? await decryptJson<EspnCreds>(sec.ciphertext) : {};
+  const d = await espnGet(league.external_id, league.season, creds, `view=mMatchup&view=mMatchupScore&view=mSettings&scoringPeriodId=${week}`);
+  const periods: Record<string, number[]> = d.settings?.scheduleSettings?.matchupPeriods ?? {};
+  const mp = Object.keys(periods).find((k) => periods[k].includes(week));
+  if (mp && Math.max(...periods[mp]) !== week) return null;
+  const games = (d.schedule ?? []).filter((m: any) => (!mp || String(m.matchupPeriodId) === mp) && m.home?.rosterForCurrentScoringPeriod && m.away?.rosterForCurrentScoringPeriod);
+  const out = new Map<string, WeekTeam>();
+  const espnIds: string[] = [];
+  const side = (s: any, opp: any) => {
+    const starters = (s.rosterForCurrentScoringPeriod.entries ?? []).filter((e: any) => ![20, 21].includes(e.lineupSlotId)).map((e: any) => {
+      const p = e.playerPoolEntry?.player ?? {}, dst = p.defaultPositionId === 16 || Number(e.playerId) < 0, team = normTeam(ESPN_TEAM[p.proTeamId]);
+      if (!dst) espnIds.push(String(e.playerId));
+      return { id: dst ? team ?? "" : `espn:${e.playerId}`, name: dst ? `${team} D/ST` : p.fullName ?? "", pos: dst ? "DEF" : ESPN_POS[p.defaultPositionId] ?? "", team, points: Number(e.playerPoolEntry?.appliedStatTotal ?? 0) };
+    });
+    // earlier weeks of a two-week matchup, plus any commissioner adjustment
+    const earlier = Object.entries(s.pointsByScoringPeriod ?? {}).filter(([k]) => Number(k) < week && (!mp || periods[mp].includes(Number(k)))).reduce((x, [, v]) => x + Number(v), 0);
+    out.set(String(s.teamId), { total: r2(Number(s.rosterForCurrentScoringPeriod.appliedStatTotal ?? 0) + earlier + Number(s.adjustment ?? 0)), oppId: String(opp.teamId), starters });
+  };
+  for (const m of games) { side(m.home, m.away); side(m.away, m.home); }
+  // our player ids, so injury statuses line up
+  const found = await inChunks<{ id: string; espn_id: string }>([...new Set(espnIds)], (c) => admin.from("nfl_players").select("id,espn_id").in("espn_id", c));
+  const ours = new Map(found.map((f) => [`espn:${f.espn_id}`, f.id]));
+  for (const t of out.values()) for (const s of t.starters) s.id = ours.get(s.id) ?? s.id;
+  return out;
+}
+const ESPN_POS: Record<number, string> = { 1: "QB", 2: "RB", 3: "WR", 4: "TE", 5: "K", 16: "DEF" };
+const r2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
+
+/** Sleeper: same shape. Null for best ball and for playoff rounds that end in a later week. */
+export async function fetchSleeperWeek(admin: Admin, league: any, week: number): Promise<Map<string, WeekTeam> | null> {
+  const info = await sleeperGet(`/league/${league.external_id}`), s = info?.settings ?? {};
+  if (s.best_ball || (Number(s.playoff_round_type) > 0 && week >= Number(s.playoff_week_start))) return null;
+  const rows: any[] = await sleeperGet(`/league/${league.external_id}/matchups/${week}`) ?? [];
+  const ids = [...new Set(rows.flatMap((r) => (r.starters ?? []).map(String)))].filter((x) => x && x !== "0");
+  const people = new Map((await inChunks<any>(ids, (c) => admin.from("nfl_players").select("id,full_name,pos,team").in("id", c))).map((p) => [p.id, p]));
+  const out = new Map<string, WeekTeam>();
+  for (const r of rows) {
+    const opp = r.matchup_id == null ? null : rows.find((x) => x.matchup_id === r.matchup_id && x.roster_id !== r.roster_id);
+    out.set(String(r.roster_id), {
+      total: r2(Number(r.custom_points ?? r.points ?? 0)), oppId: opp ? String(opp.roster_id) : null,
+      starters: (r.starters ?? []).map(String).filter((x: string) => x && x !== "0").map((id: string) => {
+        const p = people.get(id);
+        return { id, name: p?.full_name ?? id, pos: p?.pos ?? "", team: normTeam(p?.team), points: Number(r.players_points?.[id] ?? 0) };
+      }),
+    });
+  }
+  return out;
+}
+
+/** Which defenses and running backs are rostered in each of a person's linked leagues (not Yahoo). */
+export async function takenPlayers(admin: Admin, userId: string) {
+  const { data: uts, error } = await admin.from("user_teams").select("id,name,league_team_id, league_teams(league_id, leagues(name,platform,synced_at))").eq("user_id", userId).not("league_team_id", "is", null).order("sort").order("created_at");
+  if (error) throw error;
+  const mine = (uts ?? []).filter((u: any) => u.league_teams?.leagues && u.league_teams.leagues.platform !== "yahoo") as any[];
+  if (!mine.length) return { leagues: [] };
+  const { data: lts, error: e2 } = await admin.from("league_teams").select("id,league_id,roster").in("league_id", [...new Set(mine.map((u) => u.league_teams.league_id))]);
+  if (e2) throw e2;
+  const ids = [...new Set((lts ?? []).flatMap((t: any) => (t.roster ?? []).map((r: any) => r.player_id)))] as string[];
+  const people = new Map((await inChunks<any>(ids, (c) => admin.from("nfl_players").select("id,full_name,pos,team").in("id", c).in("pos", ["DEF", "RB"]))).map((p) => [p.id, p]));
+  return {
+    leagues: mine.map((u) => ({
+      teamId: u.id, team: u.name, league: u.league_teams.leagues.name, syncedAt: u.league_teams.leagues.synced_at,
+      players: (lts ?? []).filter((t: any) => t.league_id === u.league_teams.league_id).flatMap((t: any) => (t.roster ?? []).filter((r: any) => people.has(r.player_id)).map((r: any) => {
+        const p = people.get(r.player_id);
+        return { name: p.full_name, pos: p.pos, team: p.team, mine: t.id === u.league_team_id };
+      })),
+    })),
+  };
 }
 
 /* ---------- Yahoo ---------- */

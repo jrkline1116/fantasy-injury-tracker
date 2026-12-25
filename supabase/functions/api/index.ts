@@ -6,10 +6,11 @@
 //   sleeperLeagues / linkLeague / leagueForInvite / claimTeam / leagueInfo /
 //   syncLeagueNow / releaseClaim / unlinkTeam   league sync (Sleeper + ESPN + Yahoo)
 //   yahooStart / yahooLeagues                    Yahoo sign-in and league list
+//   takenPlayers                                  rostered D/STs and RBs in your linked leagues (Defense and Handcuff pages)
 //   deleteAccount                                 erase the account and everything tied to it
 //   playerNews                                    latest news blurbs for one player (injury report details)
 import { addPlayersToTeam, adminClient, cors, deliver, json, loadUser, pregameLines, sendPush, statusAlerts, type Admin } from "../_shared/core.ts";
-import { claimTeam, leagueForInvite, leagueInfo, linkLeague, ReconnectError, sleeperUserLeagues, syncLeague, yahooAuthUrl, yahooConnected, yahooDiagnose, yahooUserLeagues } from "../_shared/leagues.ts";
+import { claimTeam, leagueForInvite, leagueInfo, linkLeague, ReconnectError, sleeperUserLeagues, syncLeague, takenPlayers, yahooAuthUrl, yahooConnected, yahooDiagnose, yahooUserLeagues } from "../_shared/leagues.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -76,6 +77,7 @@ Deno.serve(async (req) => {
       case "leagueForInvite": return json(await leagueForInvite(admin, user.id, String(body.code ?? "")));
       case "claimTeam": return json({ teamId: await claimTeam(admin, user.id, String(body.leagueTeamId), { code: String(body.code ?? "") }) });
       case "leagueInfo": return json(await leagueInfo(admin, user.id, String(body.teamId)));
+      case "takenPlayers": return json(await takenPlayers(admin, user.id));
       case "syncLeagueNow": {
         const info = await leagueInfo(admin, user.id, String(body.teamId));
         if (!info) return json({ error: "That team isn't linked to a league." }, 400);

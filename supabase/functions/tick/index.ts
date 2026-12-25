@@ -8,6 +8,7 @@
 //   Tuesday waiver report + auto-clear every 10 min (sends Tuesday 8am local, once per user)
 //   Expired if/then rules cleanup      every hour
 import { pointsToWin } from "../_shared/ptw.ts";
+import { linkedTargets } from "../_shared/ptw-linked.ts";
 import { syncLeague } from "../_shared/leagues.ts";
 import { parsePractice, practiceDigest, savePractice } from "../_shared/practice.ts";
 import { weeklyJob } from "../_shared/weekly.ts";
@@ -78,7 +79,7 @@ Deno.serve(async (req) => {
     await run("pregame", () => pregame(admin, now, games));
   }
   // Points to Win: every minute from the first kickoff until its games are over
-  if (games.some((g) => { const k = new Date(g.kickoff).getTime(); return k <= now.getTime(); })) await run("ptw", () => pointsToWin(admin, now, espnJson));
+  if (games.some((g) => { const k = new Date(g.kickoff).getTime(); return k <= now.getTime(); })) await run("ptw", async () => ({ manual: await pointsToWin(admin, now, espnJson).catch((e) => `error: ${(e as Error).message}`), linked: await linkedTargets(admin, now, espnJson) }));
   if (due("bye", 30)) await run("bye", () => byeWeek(admin, now, games));
   if (due("leagues", hot ? 30 : 180)) await run("leagues", async () => {
     const { data: leagues } = await admin.from("leagues").select("*").neq("status", "reconnect");

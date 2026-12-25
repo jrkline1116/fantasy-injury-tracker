@@ -10,12 +10,17 @@ const MAX_PER_USER = 30;
 export async function pointsToWin(admin: Admin, now: Date, espn: (path: string) => Promise<any>) {
   const { data, error } = await admin.from("ptw_targets").select("*").eq("done", false).order("created_at", { ascending: false }).limit(5000);
   if (error) throw error;
-  const perUser = new Map<string, number>();
+  const perUser = new Map<string, number>(), stale: string[] = [];
   const targets = (data ?? []).filter((t: any) => {
+    if (t.data?.auto) { // made from a linked league: scored in ptw-linked.ts, only tidied up here
+      if (now.getTime() - new Date(t.created_at).getTime() > 8 * 24 * HOUR) stale.push(t.id);
+      return false;
+    }
     const n = (perUser.get(t.user_id) ?? 0) + 1;
     perUser.set(t.user_id, n);
     return n <= MAX_PER_USER && Array.isArray(t.data?.players) && t.data.players.length > 0 && t.data.players.length <= 12;
   });
+  if (stale.length) await admin.from("ptw_targets").update({ done: true }).in("id", stale);
   if (!targets.length) return { targets: 0 };
 
   const ids = [...new Set(targets.flatMap((t: any) => t.data.players.map((p: any) => String(p.game))))].filter((x) => /^\d{5,12}$/.test(x as string)) as string[];
