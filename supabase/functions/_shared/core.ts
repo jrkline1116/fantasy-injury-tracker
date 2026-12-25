@@ -485,9 +485,11 @@ export async function sendPush(admin: Admin, userId: string, payload: Record<str
   return ok;
 }
 
+// Change to https://fantasyfootballassist.com/points-to-win/ at launch
+const PTW_URL = "https://jrkline1116.github.io/fantasy-football-assist/points-to-win/";
 export async function pushAlert(admin: Admin, a: { id: string; user_id: string; kind: string; title: string; lines: Line[] }) {
   const body = a.lines.map((l) => (l.team ? `${l.team}: ${l.text}` : l.text)).join("\n");
-  const sent = await sendPush(admin, a.user_id, { title: a.title, body, tag: a.kind === "pregame" ? "pregame" : a.id, url: "./#alerts" });
+  const sent = await sendPush(admin, a.user_id, { title: a.title, body, tag: a.kind === "pregame" ? "pregame" : a.id, url: a.kind === "ptw" ? PTW_URL : "./#alerts" });
   await admin.from("alerts").update({ pushed_at: new Date().toISOString() }).eq("id", a.id);
   return sent;
 }
