@@ -608,6 +608,14 @@ export async function applyRoster(admin: Admin, ut: { id: string; user_id: strin
 }
 
 /* ---------- linking and claiming ---------- */
+/** Linked by this person, or they already have a team in it. */
+async function belongsTo(admin: Admin, league: any, userId: string) {
+  if (league.linked_by === userId) return true;
+  const { data: lts } = await admin.from("league_teams").select("id").eq("league_id", league.id);
+  const { data } = await admin.from("user_teams").select("id").eq("user_id", userId).in("league_team_id", (lts ?? []).map((t: any) => t.id)).limit(1);
+  return !!data?.length;
+}
+
 export async function linkLeague(admin: Admin, userId: string, input: { platform: string; league: string; espn_s2?: string; swid?: string; sleeperUserId?: string }) {
   const platform = input.platform;
   if (!["sleeper", "espn", "yahoo"].includes(platform)) throw new Error("That platform isn't supported yet.");
@@ -623,13 +631,16 @@ export async function linkLeague(admin: Admin, userId: string, input: { platform
 
   let { data: league } = await admin.from("leagues").select("*").eq("platform", platform).eq("external_id", externalId).eq("season", season).maybeSingle();
   const isNew = !league;
+  // ESPN: prove this person can read the league themselves before anything saved is used or replaced.
+  // Without this, a private league that's already linked could be opened by anyone who knows its number.
+  if (platform === "espn" && (isNew || creds.espn_s2 || !(await belongsTo(admin, league, userId)))) await espnGet(externalId, season, creds, "view=mSettings");
   if (!league) {
     const { data, error } = await admin.from("leagues").insert({ platform, external_id: externalId, season, name: `${PNAME[platform]} league`, linked_by: userId }).select().single();
     if (error) throw error;
     league = data;
   }
-  // the person who links (or re-links with fresh cookies) becomes the league's connection
-  if (platform === "espn" && creds.espn_s2) {
+  // The person who links becomes the league's connection. Someone else's working connection is left alone.
+  if (platform === "espn" && creds.espn_s2 && (isNew || league.linked_by === userId || league.status === "reconnect")) {
     await admin.from("league_secrets").upsert({ league_id: league.id, ciphertext: await encryptJson(creds), updated_at: new Date().toISOString() });
     if (league.linked_by !== userId) await admin.from("leagues").update({ linked_by: userId }).eq("id", league.id);
     league.linked_by = userId;

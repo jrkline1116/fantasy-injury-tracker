@@ -80,11 +80,12 @@ export async function linkedTargets(admin: Admin, now: Date, espn: (path: string
         const state = !g ? "none" : g.state === "pre" && OUT.has(status.get(s.id) ?? "") ? "none" : g.state;
         return { id: s.id, name: s.name, pos: s.pos === "DEF" ? "D/ST" : s.pos, team: s.team, points: r2(s.points), state, detail: g?.detail ?? "" };
       });
-      for (const ut of teams) {
+      for (const ut of teams) try {
         const me = wk.get(String(ut.league_teams.external_team_id)), opp = me?.oppId ? wk.get(me.oppId) : undefined;
         if (!me || !opp) continue;
         const id = await idFor(`${ut.id}:${league.season}:${week}`);
-        const { data: have } = await admin.from("ptw_targets").select("*").eq("id", id).maybeSingle();
+        const { data: row } = await admin.from("ptw_targets").select("*").eq("id", id).eq("user_id", ut.user_id).maybeSingle();
+        const have = row && Array.isArray(row.data?.auto?.watch) && ["mine", "theirs"].includes(row.data.side) ? row : null; // ignore anything we didn't write
         if (have?.done || opts.get(ut.user_id)?.skip?.includes(id)) continue;
         const mine = rows(me), theirs = rows(opp);
         const side = have ? have.data.side : pickSide(mine, theirs, me.total, opp.total);
@@ -95,6 +96,8 @@ export async function linkedTargets(admin: Admin, now: Date, espn: (path: string
         const watched = pool.filter((r) => watchIds.includes(r.id));
         if (!watched.length) continue;
         const ev = linkedEval(side, watched, me.total, opp.total);
+        // Not final while the other side can still score, for example after a late lineup swap.
+        if ((side === "mine" ? theirs : mine).some((r) => r.state === "pre" || r.state === "in")) ev.over = false;
         const overAt = ev.over ? have?.data.live?.overAt ?? now.toISOString() : null;
         if (ev.over && now.getTime() - new Date(overAt).getTime() < SETTLE) ev.over = false;
         const o: any = opts.get(ut.user_id) ?? {};
@@ -103,11 +106,12 @@ export async function linkedTargets(admin: Admin, now: Date, espn: (path: string
         const before = have ? have.sent : ev.status === "ahead" && side === "mine" ? { hit: true } : {};
         const { alerts, sent } = nextAlerts(target, ev, before, { tie: o.tie !== false, close: !!o.close });
         const data = { ...target, players: [], rules: {}, opts: {}, auto: { week, watch: watchIds, league: league.name }, live: { ...ev, overAt, at: now.toISOString() } };
+        // Alert first: each one goes out once by its key, so a failed save only means trying again next minute.
+        if (alerts.length) pushed += await deliver(admin, alerts.map((a: any) => ({ user_id: ut.user_id, kind: "ptw", title: a.title, lines: [{ team: "", text: a.text }], dedupe_key: `ptw:${id}:${a.key}`, held_until: null, push: true })) as any);
         const { error: e2 } = await admin.from("ptw_targets").upsert({ id, user_id: ut.user_id, data, sent, done: !!(sent as any).final }, { onConflict: "id" });
         if (e2) throw e2;
         watching++;
-        if (alerts.length) pushed += await deliver(admin, alerts.map((a: any) => ({ user_id: ut.user_id, kind: "ptw", title: a.title, lines: [{ team: "", text: a.text }], dedupe_key: `ptw:${id}:${a.key}`, held_until: null, push: true })) as any);
-      }
+      } catch (e) { failed++; console.error("ptw team", ut.id, (e as Error).message); }
     } catch (e) { failed++; console.error("ptw league", league.id, (e as Error).message); }
   };
   const queue = [...byLeague.values()];
