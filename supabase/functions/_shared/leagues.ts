@@ -608,6 +608,14 @@ export async function applyRoster(admin: Admin, ut: { id: string; user_id: strin
 }
 
 /* ---------- linking and claiming ---------- */
+/** Linked by this person, or they already have a team in it. */
+async function belongsTo(admin: Admin, league: any, userId: string) {
+  if (league.linked_by === userId) return true;
+  const { data: lts } = await admin.from("league_teams").select("id").eq("league_id", league.id);
+  const { data } = await admin.from("user_teams").select("id").eq("user_id", userId).in("league_team_id", (lts ?? []).map((t: any) => t.id)).limit(1);
+  return !!data?.length;
+}
+
 export async function linkLeague(admin: Admin, userId: string, input: { platform: string; league: string; espn_s2?: string; swid?: string; sleeperUserId?: string }) {
   const platform = input.platform;
   if (!["sleeper", "espn", "yahoo"].includes(platform)) throw new Error("That platform isn't supported yet.");
@@ -623,13 +631,16 @@ export async function linkLeague(admin: Admin, userId: string, input: { platform
 
   let { data: league } = await admin.from("leagues").select("*").eq("platform", platform).eq("external_id", externalId).eq("season", season).maybeSingle();
   const isNew = !league;
+  // ESPN: prove this person can read the league themselves before anything saved is used or replaced.
+  // Without this, a private league that's already linked could be opened by anyone who knows its number.
+  if (platform === "espn" && (isNew || creds.espn_s2 || !(await belongsTo(admin, league, userId)))) await espnGet(externalId, season, creds, "view=mSettings");
   if (!league) {
     const { data, error } = await admin.from("leagues").insert({ platform, external_id: externalId, season, name: `${PNAME[platform]} league`, linked_by: userId }).select().single();
     if (error) throw error;
     league = data;
   }
-  // the person who links (or re-links with fresh cookies) becomes the league's connection
-  if (platform === "espn" && creds.espn_s2) {
+  // The person who links becomes the league's connection. Someone else's working connection is left alone.
+  if (platform === "espn" && creds.espn_s2 && (isNew || league.linked_by === userId || league.status === "reconnect")) {
     await admin.from("league_secrets").upsert({ league_id: league.id, ciphertext: await encryptJson(creds), updated_at: new Date().toISOString() });
     if (league.linked_by !== userId) await admin.from("leagues").update({ linked_by: userId }).eq("id", league.id);
     league.linked_by = userId;
@@ -664,8 +675,8 @@ export async function leagueForInvite(admin: Admin, userId: string, code: string
   return {
     league,
     teams: (teams ?? []).map((t) => {
-      const c = (claims ?? []).find((x) => x.league_team_id === t.id);
-      return { ...t, claimed: !!c, mine: c?.user_id === userId };
+      const c = (claims ?? []).filter((x) => x.league_team_id === t.id);
+      return { ...t, claimed: c.length > 0, mine: c.some((x) => x.user_id === userId) };
     }),
   };
 }
@@ -675,11 +686,10 @@ export async function claimTeam(admin: Admin, userId: string, leagueTeamId: stri
   if (!lt) throw new Error("Team not found.");
   const league = (lt as any).leagues;
   if (!opts.skipInviteCheck && league.linked_by !== userId && league.invite_code !== opts.code) throw new Error("You need the league's invite link to claim a team.");
-  const { data: existing } = await admin.from("user_teams").select("id,user_id").eq("league_team_id", leagueTeamId).maybeSingle();
-  if (existing) {
-    if (existing.user_id === userId) return existing.id;
-    throw new Error("Someone already claimed that team. Ask the person who linked the league to release it.");
-  }
+  // Several people can follow the same team (migration 019). Owner IDs are public on Sleeper and in public ESPN leagues,
+  // so a claim can't prove ownership. Sharing means a wrong claim never locks the real owner out, and co-managers both get alerts.
+  const { data: existing } = await admin.from("user_teams").select("id").eq("league_team_id", leagueTeamId).eq("user_id", userId).limit(1).maybeSingle();
+  if (existing) return existing.id;
   const { data: mine } = await admin.from("user_teams").select("name").eq("user_id", userId);
   let name = String(lt.name || league.name).slice(0, 40);
   if ((mine ?? []).some((t) => t.name === name)) name = `${lt.name} · ${league.name}`.slice(0, 40);
@@ -690,6 +700,14 @@ export async function claimTeam(admin: Admin, userId: string, leagueTeamId: stri
 }
 
 /** Everything the team-settings screen needs about a synced team. */
+/** Can anyone read this league without signing in to it? Then whoever linked it first has no special standing. */
+export async function isPublicLeague(league: any): Promise<boolean> {
+  if (league.platform === "sleeper") return true;
+  if (league.platform !== "espn") return false;
+  try { await espnGet(league.external_id, league.season, {}, "view=mSettings"); return true; }
+  catch (e) { if (e instanceof ReconnectError) return false; throw e; }
+}
+
 export async function leagueInfo(admin: Admin, userId: string, teamId: string) {
   const { data: ut } = await admin.from("user_teams").select("*").eq("id", teamId).eq("user_id", userId).maybeSingle();
   if (!ut?.league_team_id) return null;
