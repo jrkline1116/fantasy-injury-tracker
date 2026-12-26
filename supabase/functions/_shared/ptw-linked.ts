@@ -46,7 +46,7 @@ export async function linkedTargets(admin: Admin, now: Date, espn: (path: string
   if (error) throw error;
   if (!on?.length) return { people: 0 };
   const opts = new Map(on.map((s: any) => [s.user_id, s.ptw]));
-  const uts = await inChunks<any>([...opts.keys()] as string[], (c) => admin.from("user_teams").select("id,user_id,name,league_team_id, league_teams(external_team_id, leagues(*))").in("user_id", c).not("league_team_id", "is", null));
+  const uts = await inChunks<any>([...opts.keys()] as string[], (c) => admin.from("user_teams").select("id,user_id,name,league_team_id, league_teams(external_team_id, leagues(*))").in("user_id", c).neq("notify", "off").not("league_team_id", "is", null));
   const byLeague = new Map<string, { league: any; teams: any[] }>();
   for (const ut of uts) {
     const league = ut.league_teams?.leagues;

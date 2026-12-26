@@ -253,6 +253,9 @@ function ruleLine(ctx: Ctx, rule: any): string | null {
   return `RULE → start ${sa} over ${sb}`;
 }
 
+/** "Off" in Team settings: nothing from this team except if/then rules, and players or links with their own alert setting. */
+export const teamOff = (team: any) => team?.notify === "off";
+
 export function benchSnoozed(team: any, now = new Date()) {
   return !!team.bench_snooze_until && new Date(team.bench_snooze_until).getTime() > now.getTime();
 }
@@ -424,7 +427,7 @@ export function pregameLines(ctx: Ctx, userId: string, playing: Set<string> | nu
   const lines: Line[] = [];
   const inWindow = (p?: Player) => !!p && (!playing || (!!p.team && playing.has(p.team)));
   for (const t of ctx.teams.filter((t) => t.user_id === userId)) {
-    const starters = ctx.roster.filter((r) => r.team_id === t.id && r.slot === "start" && inWindow(ctx.players.get(r.player_id)));
+    const starters = teamOff(t) ? [] : ctx.roster.filter((r) => r.team_id === t.id && r.slot === "start" && inWindow(ctx.players.get(r.player_id)));
     const rules = ctx.rules.filter((x) => x.team_id === t.id && inWindow(ctx.players.get(x.trigger_player_id)));
     if (!starters.length && !rules.length) continue;
     const issues: string[] = [];
@@ -454,7 +457,7 @@ export function pregameLines(ctx: Ctx, userId: string, playing: Set<string> | nu
 
 export function byeLines(ctx: Ctx, userId: string, playing: Set<string>): Line[] {
   const lines: Line[] = [];
-  for (const t of ctx.teams.filter((t) => t.user_id === userId)) {
+  for (const t of ctx.teams.filter((t) => t.user_id === userId && !teamOff(t))) {
     const onBye = ctx.roster.filter((r) => r.team_id === t.id && r.slot === "start")
       .map((r) => ctx.players.get(r.player_id)).filter((p): p is Player => !!p && !!p.team && !playing.has(p.team));
     if (onBye.length) lines.push({ team: t.name, text: `${onBye.map((p) => shortName(p)).join(", ")} ON BYE · swap ${onBye.length === 1 ? "him" : "them"} out` });
