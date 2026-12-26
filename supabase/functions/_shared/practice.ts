@@ -1,5 +1,5 @@
 // Practice participation from ESPN injury notes, plus the evening practice digest.
-import { benchSnoozed, rowSnoozed, deliver, loadWatchers, quietHoldUntil, shortName, type Admin, type AlertRow, type Line } from "./core.ts";
+import { benchSnoozed, rowSnoozed, teamOff, deliver, loadWatchers, quietHoldUntil, shortName, type Admin, type AlertRow, type Line } from "./core.ts";
 
 export type Practice = "DNP" | "LP" | "FP";
 const WORD: Record<Practice, string> = { DNP: "DID NOT PRACTICE", LP: "LIMITED", FP: "FULL" };
@@ -74,8 +74,8 @@ export async function practiceDigest(admin: Admin, now = new Date()) {
     const { data: exists } = await admin.from("alerts").select("id").eq("dedupe_key", key).maybeSingle();
     if (exists) continue;
     const lines: Line[] = [];
-    for (const t of ctx.teams.filter((x) => x.user_id === uid)) {
-      const troster = ctx.roster.filter((r) => r.team_id === t.id && !rowSnoozed(r, now) && !(r.slot === "bench" && benchSnoozed(t, now)));
+    for (const t of ctx.teams.filter((x) => x.user_id === uid && !teamOff(x))) {
+      const troster = ctx.roster.filter((r) => r.team_id === t.id && r.notify !== "mute" && !rowSnoozed(r, now) && !(r.slot === "bench" && benchSnoozed(t, now)));
       const seen = new Set<string>();
       for (const r of troster) {
         const p = ctx.players.get(r.player_id);
@@ -83,7 +83,7 @@ export async function practiceDigest(admin: Admin, now = new Date()) {
         seen.add(p.id);
         lines.push({ team: t.name, text: `${shortName(p)} ${WORD[todayBy.get(p.id)!]}${trend(p.id)} · ${r.slot === "start" ? "in your lineup" : "on your bench"}` });
       }
-      for (const l of ctx.links.filter((x) => x.team_id === t.id && todayBy.has(x.player_id))) {
+      for (const l of ctx.links.filter((x) => x.team_id === t.id && x.notify !== "mute" && todayBy.has(x.player_id))) {
         const lp = ctx.players.get(l.player_id), r = troster.find((x) => x.id === l.roster_id), fp = r && ctx.players.get(r.player_id);
         if (!lp || !fp || seen.has(lp.id + ":" + fp.id)) continue;
         seen.add(lp.id + ":" + fp.id);

@@ -3,7 +3,7 @@
 //      each with a suggested backup. In linked leagues the backup is marked available or taken.
 //   2. Monday updates: the latest status for each player whose news was held on Monday (one line each).
 //   3. Auto-clear: every older alert in the user's history is removed, so each week starts fresh.
-import { fetchAll, inChunks, loadUser, localClock, quietHoldUntil, deliver, shortName, word, WEEKLY_MIN, defaultSettings, type Admin, type AlertRow, type Ctx, type Line, type Player, type Settings } from "./core.ts";
+import { fetchAll, teamOff, inChunks, loadUser, localClock, quietHoldUntil, deliver, shortName, word, WEEKLY_MIN, defaultSettings, type Admin, type AlertRow, type Ctx, type Line, type Player, type Settings } from "./core.ts";
 
 const BAD = new Set(["O", "D", "IR", "SUS"]);
 const SKIP_POS = new Set(["DL", "DE", "DT", "LB", "DB", "CB", "S"]); // IDP: no suggestions
@@ -55,15 +55,16 @@ export async function weeklyJob(admin: Admin, now = new Date()) {
     try {
       const lines: Line[] = [];
       const ctx = await loadUser(admin, st.user_id);
-      if (st.waiver !== false && ctx) {
+      const report = st.waiver !== false && !!ctx?.teams.some((t) => !teamOff(t));
+      if (report && ctx) {
         if (nw === undefined) nw = await nextWeek(admin, now);
         if (!pool) pool = await loadPool(admin);
         lines.push(...await waiverLines(admin, ctx, st.user_id, pool, nw));
       }
       const held = await heldLines(admin, st.user_id);
       if (held.length) lines.push(...held);
-      if (lines.length || (st.waiver !== false && ctx)) {
-        const title = st.waiver !== false && ctx ? `${nw ? `Week ${nw.week} ` : ""}waiver report` : "Monday updates";
+      if (lines.length || report) {
+        const title = report ? `${nw ? `Week ${nw.week} ` : ""}waiver report` : "Monday updates";
         if (!lines.length) lines.push({ team: "", text: "All clear: no injured players and no starters on bye next week." });
         const q = quietHoldUntil(st, now);
         const row: AlertRow = { user_id: st.user_id, kind: "report", title, lines, dedupe_key: `report:${st.user_id}:${today}`, held_until: q ? q.toISOString() : null, push: true };
@@ -141,7 +142,7 @@ async function leagueRostered(admin: Admin, teams: any[]): Promise<Map<string, S
 
 async function waiverLines(admin: Admin, ctx: Ctx, userId: string, pool: Pool, nw: { week: number; playing: Set<string> } | null): Promise<Line[]> {
   const lines: Line[] = [];
-  const teams = ctx.teams.filter((t) => t.user_id === userId);
+  const teams = ctx.teams.filter((t) => t.user_id === userId && !teamOff(t));
   const rostered = await leagueRostered(admin, teams);
   const onBye = (p?: Player | null) => !!nw && !!p?.team && !nw.playing.has(p.team);
   const trend = (id: string) => pool.trending.get(id) ?? 0;
