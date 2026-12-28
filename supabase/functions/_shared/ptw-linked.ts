@@ -11,13 +11,13 @@ const r2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
 type State = "pre" | "in" | "post";
 export type Row = { id: string; name: string; pos: string; team: string | null; points: number; state: State | "none"; detail: string; opp?: boolean };
 type Side = "mine" | "theirs" | "both";
-const LAST_FEW = 4; // starters left on both sides together before a "both" target starts
+const LAST_FEW = 2; // most starters each team can have left when a "both" target starts
 
 /** Which side is worth watching, or null. Exported for tests. */
 export function pickSide(mine: Row[], theirs: Row[], myTotal: number, theirTotal: number, both = true): Side | null {
   const left = (rows: Row[]) => rows.filter((r) => r.state === "pre" || r.state === "in");
   const m = left(mine).length, t = left(theirs).length;
-  if (m && t) return both && m + t <= LAST_FEW ? "both" : null;
+  if (m && t) return both && m <= LAST_FEW && t <= LAST_FEW ? "both" : null;
   if (m) return "mine";
   if (t && myTotal >= theirTotal) return "theirs"; // already behind with nobody left: nothing to wait for
   return null;
@@ -70,8 +70,9 @@ export async function linkedTargets(admin: Admin, now: Date, espn: (path: string
 
   // Before the week's first kickoff nobody is down to their last players.
   if (![...game.values()].some((g) => g.state !== "pre")) return { people: on.length, idle: true };
-  // Every minute while a game is on, otherwise every ten.
-  if (now.getMinutes() % 10 && ![...game.values()].some((g) => g.state === "in")) return { people: on.length, idle: true };
+  // Every minute during games and for a while after, so matchups show up right after a game ends. Otherwise every ten.
+  const recent = (board.events ?? []).some((ev: any) => { const ago = now.getTime() - new Date(ev.date).getTime(); return ago >= 0 && ago < 5 * 3600e3; });
+  if (now.getMinutes() % 10 && !recent && ![...game.values()].some((g) => g.state === "in")) return { people: on.length, idle: true };
 
   let watching = 0, pushed = 0, failed = 0;
   const one = async ({ league, teams }: { league: any; teams: any[] }) => {
