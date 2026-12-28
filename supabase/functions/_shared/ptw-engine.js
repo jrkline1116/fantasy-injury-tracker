@@ -116,14 +116,18 @@ export function points(p, rules = DEFAULT_RULES) {
 
 /* ---------- where a target stands ---------- */
 
-// target: { side: 'mine' | 'theirs', need, rules, players: [{ id, name, game }] }
+// Points these players add. In a 'both' target the opponent's players (opp: true) count against you.
+export const sum = (rows) => round(rows.reduce((s, r) => s + (r.opp ? -r.points : r.points), 0));
+
+// target: { side: 'mine' | 'theirs' | 'both', need, rules, players: [{ id, name, game, opp }] }
+// both: need is how much your players must outscore theirs by. It's negative when you start ahead.
 // games: Map of game id -> readGame() result. A missing game counts as "not loaded".
 export function evaluate(target, games) {
   const rows = target.players.map((pl) => {
     const g = games.get(String(pl.game));
     return { ...pl, points: g ? points(g.players.get(String(pl.id)), target.rules) : 0, state: g?.state ?? 'unknown', detail: g?.detail ?? '' };
   });
-  const total = round(rows.reduce((s, r) => s + r.points, 0));
+  const total = sum(rows);
   const need = round(Number(target.need));
   const known = rows.every((r) => r.state !== 'unknown');
   const over = known && rows.every((r) => r.state === 'post');
@@ -145,6 +149,7 @@ function who(ev, theirs) {
 export function nextAlerts(target, ev, sent = {}, opts = {}) {
   const alerts = [], s = { ...sent }, theirs = target.side === 'theirs';
   if (!ev.known || !ev.started || s.final) return { alerts, sent: s };
+  if (target.side === 'both') return bothAlerts(target, ev, s, opts);
   const w = who(ev, theirs), many = ev.rows.length > 1, have = many ? 'have' : 'has';
   const where = target.name ? ` in ${target.name}` : '';
   const add = (key, title, text) => { s[key] = true; alerts.push({ key, title, text }); };
@@ -166,5 +171,36 @@ export function nextAlerts(target, ev, sent = {}, opts = {}) {
   } else if (opts.close && !s.close && !s.hit && ev.left <= (opts.closeAt ?? 3)) {
     add('close', theirs ? `They're getting close${where}` : `Getting close${where}`, `${w} ${have} ${fmt(ev.total)}, ${gap} from ${theirs ? 'catching you' : 'tying it'} (unofficial).`);
   }
+  return { alerts, sent: s };
+}
+
+// Both sides still have players, so the lead can change hands more than once. sent.lead is where things stood when the
+// person was last told (or when it started), and each change gets its own numbered key.
+const MAX_CHANGES = 12;
+function bothAlerts(target, ev, s, opts) {
+  const alerts = [], where = target.name ? ` in ${target.name}` : '', gap = fmt(Math.abs(ev.left));
+  const mine = ev.rows.filter((r) => !r.opp), theirs = ev.rows.filter((r) => r.opp);
+  const side = (rows, many) => `${rows.length === 1 ? last(rows[0].name) : many} ${fmt(rows.reduce((t, r) => t + r.points, 0))}`;
+  const score = [mine.length && side(mine, 'Your players'), theirs.length && side(theirs, mine.length ? 'their players' : 'Their players')].filter(Boolean).join(', ');
+  if (ev.over) {
+    s.final = true;
+    alerts.push(ev.status === 'tied' ? { key: 'final', title: `Final: tied${where}`, text: `${score}. Check your league's tiebreaker.` }
+      : { key: 'final', title: `Final: you ${ev.status === 'ahead' ? 'win' : 'lose'}${where}`, text: `${score}. You ${ev.status === 'ahead' ? 'won' : 'lost'} by ${gap}.` });
+    return { alerts, sent: s };
+  }
+  if (!s.lead) { s.lead = ev.status; return { alerts, sent: s }; }
+  if (ev.status === s.lead) return { alerts, sent: s };
+  if (ev.status === 'tied') {
+    if (opts.tie === false || s.tie) return { alerts, sent: s };
+    s.tie = true; s.lead = 'tied';
+    alerts.push({ key: 'tie', title: `Tied${where}`, text: `${score} (unofficial).` });
+    return { alerts, sent: s };
+  }
+  const was = s.lead;
+  s.lead = ev.status;
+  if ((s.changes ?? 0) >= MAX_CHANGES) return { alerts, sent: s };
+  s.changes = (s.changes ?? 0) + 1;
+  alerts.push({ key: `lead${s.changes}`, title: ev.status === 'ahead' ? `You take the lead${where}` : was === 'ahead' ? `You lost the lead${where}` : `You're behind${where}`,
+    text: `${score}. You ${ev.status === 'ahead' ? 'lead' : 'trail'} by ${gap} (unofficial).` });
   return { alerts, sent: s };
 }

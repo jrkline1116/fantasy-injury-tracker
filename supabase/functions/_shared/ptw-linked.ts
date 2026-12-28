@@ -1,30 +1,33 @@
 // Points to Win from linked leagues (ESPN and Sleeper, not Yahoo: that needs Yahoo's written approval).
 // When one side of a matchup is finished and the other still has starters left, make a target
-// automatically and score it with the league's own live points.
+// automatically and score it with the league's own live points. Also when both sides are down to their last few starters.
 import { deliver, inChunks, normTeam, type Admin } from "./core.ts";
 import { fetchEspnWeek, fetchSleeperWeek, type WeekTeam } from "./leagues.ts";
-import { nextAlerts } from "./ptw-engine.js";
+import { nextAlerts, sum } from "./ptw-engine.js";
 
 const OUT = new Set(["O", "IR", "SUS"]);
 const r2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
 
 type State = "pre" | "in" | "post";
-export type Row = { id: string; name: string; pos: string; team: string | null; points: number; state: State | "none"; detail: string };
+export type Row = { id: string; name: string; pos: string; team: string | null; points: number; state: State | "none"; detail: string; opp?: boolean };
+type Side = "mine" | "theirs" | "both";
+const LAST_FEW = 4; // starters left on both sides together before a "both" target starts
 
 /** Which side is worth watching, or null. Exported for tests. */
-export function pickSide(mine: Row[], theirs: Row[], myTotal: number, theirTotal: number): "mine" | "theirs" | null {
+export function pickSide(mine: Row[], theirs: Row[], myTotal: number, theirTotal: number, both = true): Side | null {
   const left = (rows: Row[]) => rows.filter((r) => r.state === "pre" || r.state === "in");
   const m = left(mine).length, t = left(theirs).length;
-  if (m && !t) return "mine";
-  if (t && !m && myTotal >= theirTotal) return "theirs"; // already behind with nobody left: nothing to wait for
+  if (m && t) return both && m + t <= LAST_FEW ? "both" : null;
+  if (m) return "mine";
+  if (t && myTotal >= theirTotal) return "theirs"; // already behind with nobody left: nothing to wait for
   return null;
 }
 
 /** Turn league totals into the shape the alert rules use. Exported for tests. */
-export function linkedEval(side: "mine" | "theirs", watched: Row[], myTotal: number, theirTotal: number) {
-  const total = r2(watched.reduce((s, r) => s + r.points, 0));
-  const need = side === "mine" ? r2(theirTotal - (myTotal - total)) : r2(myTotal - (theirTotal - total));
-  const lead = side === "mine" ? r2(myTotal - theirTotal) : r2(theirTotal - myTotal);
+export function linkedEval(side: Side, watched: Row[], myTotal: number, theirTotal: number) {
+  const total = sum(watched);
+  const need = side === "theirs" ? r2(myTotal - (theirTotal - total)) : r2(theirTotal - (myTotal - total));
+  const lead = side === "theirs" ? r2(theirTotal - myTotal) : r2(myTotal - theirTotal);
   return {
     rows: watched, total, need, left: r2(-lead), status: lead > 0 ? "ahead" : lead === 0 ? "tied" : "behind",
     known: true, over: watched.every((r) => r.state === "post" || r.state === "none"),
@@ -85,19 +88,20 @@ export async function linkedTargets(admin: Admin, now: Date, espn: (path: string
         if (!me || !opp) continue;
         const id = await idFor(`${ut.id}:${league.season}:${week}`);
         const { data: row } = await admin.from("ptw_targets").select("*").eq("id", id).eq("user_id", ut.user_id).maybeSingle();
-        const have = row && Array.isArray(row.data?.auto?.watch) && ["mine", "theirs"].includes(row.data.side) ? row : null; // ignore anything we didn't write
+        const have = row && Array.isArray(row.data?.auto?.watch) && ["mine", "theirs", "both"].includes(row.data.side) ? row : null; // ignore anything we didn't write
         if (have?.done || opts.get(ut.user_id)?.skip?.includes(id)) continue;
         const mine = rows(me), theirs = rows(opp);
-        const side = have ? have.data.side : pickSide(mine, theirs, me.total, opp.total);
+        const side: Side | null = have ? have.data.side : pickSide(mine, theirs, me.total, opp.total, (opts.get(ut.user_id) as any)?.both !== false);
         if (!side) continue;
-        const pool = side === "mine" ? mine : theirs;
+        const pool = side === "mine" ? mine : side === "theirs" ? theirs : [...mine, ...theirs.map((r) => ({ ...r, opp: true }))];
+        const still = pool.filter((r) => r.state === "pre" || r.state === "in").map((r) => r.id);
         // Once a target exists it keeps watching the same players, even after one of them finishes.
-        const watchIds: string[] = have ? have.data.auto.watch : pool.filter((r) => r.state === "pre" || r.state === "in").map((r) => r.id);
+        const watchIds: string[] = !have ? still : side === "both" ? [...new Set([...have.data.auto.watch, ...still])] as string[] : have.data.auto.watch; // both: late lineup swaps join in
         const watched = pool.filter((r) => watchIds.includes(r.id));
         if (!watched.length) continue;
         const ev = linkedEval(side, watched, me.total, opp.total);
         // Not final while the other side can still score, for example after a late lineup swap.
-        if ((side === "mine" ? theirs : mine).some((r) => r.state === "pre" || r.state === "in")) ev.over = false;
+        if (side !== "both" && (side === "mine" ? theirs : mine).some((r) => r.state === "pre" || r.state === "in")) ev.over = false;
         const overAt = ev.over ? have?.data.live?.overAt ?? now.toISOString() : null;
         if (ev.over && now.getTime() - new Date(overAt).getTime() < SETTLE) ev.over = false;
         const o: any = opts.get(ut.user_id) ?? {};
@@ -105,7 +109,7 @@ export async function linkedTargets(admin: Admin, now: Date, espn: (path: string
         // Already ahead when the target starts: no "you take the lead" alert, just the ending.
         const before = have ? have.sent : ev.status === "ahead" && side === "mine" ? { hit: true } : {};
         const { alerts, sent } = nextAlerts(target, ev, before, { tie: o.tie !== false, close: !!o.close });
-        const data = { ...target, players: [], rules: {}, opts: {}, auto: { week, watch: watchIds, league: league.name }, live: { ...ev, overAt, at: now.toISOString() } };
+        const data = { ...target, players: [], rules: {}, opts: {}, auto: { week, watch: watchIds, league: league.name }, live: { ...ev, scores: [me.total, opp.total], overAt, at: now.toISOString() } };
         // Alert first: each one goes out once by its key, so a failed save only means trying again next minute.
         if (alerts.length) pushed += await deliver(admin, alerts.map((a: any) => ({ user_id: ut.user_id, kind: "ptw", title: a.title, lines: [{ team: "", text: a.text }], dedupe_key: `ptw:${id}:${a.key}`, held_until: null, push: true })) as any);
         const { error: e2 } = await admin.from("ptw_targets").upsert({ id, user_id: ut.user_id, data, sent, done: !!(sent as any).final }, { onConflict: "id" });

@@ -8,6 +8,7 @@ import { evaluateBoth, fromSleeper } from "./ptw-sleeper.js";
 
 const HOUR = 3600e3;
 const MAX_PER_USER = 30;
+const LATE = 3 * 60e3;   // with Sleeper missing, how long a lead change must last before ESPN alone is believed
 const SETTLE = 5 * 60e3; // after the last whistle, how long to wait for the two sources to match
 
 /** Sleeper's stats for these ESPN player ids, or null if it didn't answer. Regular season only: week numbers restart in the playoffs. */
@@ -85,8 +86,13 @@ export async function pointsToWin(admin: Admin, now: Date, espn: (path: string) 
       } else overAt = undefined;
       // Sleeper may have put them ahead, so ESPN alone being behind doesn't mean the lead is gone
       const hold = before.hit && !before.lost && !ev.over && ev.sure === false && ev.status !== "ahead";
-      const { alerts, sent } = hold ? { alerts: [], sent: { ...before } } : nextAlerts(t.data, ev, before, t.data.opts ?? {});
+      // The lead can change hands for real when both sides are playing, so there it only waits a few minutes
+      const flip = t.data.side === "both" && !ev.over && ev.sure === false && before.lead && ev.status !== before.lead;
+      const flipAt = flip ? before.flipAt ?? now.toISOString() : undefined;
+      const wait = flip && now.getTime() - new Date(flipAt).getTime() < LATE;
+      const { alerts, sent } = hold || wait ? { alerts: [], sent: { ...before } } : nextAlerts(t.data, ev, before, t.data.opts ?? {});
       if (overAt) sent.overAt = overAt; else delete sent.overAt;
+      if (flipAt && wait) sent.flipAt = flipAt; else delete sent.flipAt;
       if (alerts.length) {
         pushed += await deliver(admin, alerts.map((a: any) => ({
           user_id: t.user_id, kind: "ptw", title: a.title, lines: [{ team: "", text: a.text }],
@@ -94,7 +100,7 @@ export async function pointsToWin(admin: Admin, now: Date, espn: (path: string) 
         })) as any);
       }
       const done = !!sent.final || now.getTime() - new Date(t.created_at).getTime() > 8 * 24 * HOUR;
-      if (alerts.length || done || overAt !== before.overAt) await admin.from("ptw_targets").update({ sent, done }).eq("id", t.id);
+      if (alerts.length || done || overAt !== before.overAt || sent.lead !== before.lead || sent.flipAt !== before.flipAt) await admin.from("ptw_targets").update({ sent, done }).eq("id", t.id);
       if (done) finished++;
     } catch (e) { console.error("ptw target", t.id, e); }
   }

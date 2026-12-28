@@ -1,6 +1,6 @@
 // Points to Win: Sleeper's live player stats, used next to ESPN's box score because they usually update sooner.
 // No network code in here. Team defenses are not covered: they stay on ESPN.
-import { evaluate, points } from "./ptw-engine.js";
+import { evaluate, points, sum } from "./ptw-engine.js";
 
 const n = (v) => Number(v) || 0;
 const round = (x) => Math.round((x + Number.EPSILON) * 100) / 100;
@@ -40,6 +40,6 @@ export function evaluateBoth(target, games, sleeper) {
     if (Math.abs(pts - r.points) > 0.005) agree = false;
     return pts > r.points ? { ...r, points: pts } : r;
   });
-  const total = round(rows.reduce((sum, r) => sum + r.points, 0));
+  const total = sum(rows);
   return { ...ev, rows, total, left: round(ev.need - total), status: total > ev.need ? "ahead" : total === ev.need ? "tied" : "behind", agree, sure: true };
 }
