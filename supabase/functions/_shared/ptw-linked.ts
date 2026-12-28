@@ -68,6 +68,8 @@ export async function linkedTargets(admin: Admin, now: Date, espn: (path: string
     for (const c of ev.competitions?.[0]?.competitors ?? []) game.set(normTeam(c.team?.abbreviation) ?? "", { state, detail: t.shortDetail ?? "" });
   }
 
+  // Before the week's first kickoff nobody is down to their last players.
+  if (![...game.values()].some((g) => g.state !== "pre")) return { people: on.length, idle: true };
   // Every minute while a game is on, otherwise every ten.
   if (now.getMinutes() % 10 && ![...game.values()].some((g) => g.state === "in")) return { people: on.length, idle: true };
 

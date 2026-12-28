@@ -89,8 +89,11 @@ Deno.serve(async (req) => {
   if (games.some((g) => { const m = (new Date(g.kickoff).getTime() - now.getTime()) / 60000; return m > 0 && m <= 125; })) {
     await run("pregame", () => pregame(admin, now, games));
   }
-  // Points to Win: every minute from the first kickoff until its games are over
-  if (games.some((g) => { const k = new Date(g.kickoff).getTime(); return k <= now.getTime(); })) await run("ptw", async () => {
+  // Points to Win: every minute from the first kickoff until its games are over. Also every ten minutes in the day
+  // before a kickoff, so a matchup that's down to its last players shows up ahead of time.
+  const started = games.some((g) => new Date(g.kickoff).getTime() <= now.getTime());
+  const soon = games.some((g) => { const wait = new Date(g.kickoff).getTime() - now.getTime(); return wait > 0 && wait <= 24 * 3600e3; });
+  if (started || (soon && now.getMinutes() % 10 === 0)) await run("ptw", async () => {
     // each half runs even if the other fails, then a failure is reported
     const [manual, linked] = await Promise.allSettled([pointsToWin(admin, now, espnJson), linkedTargets(admin, now, espnJson)]);
     const bad = [manual, linked].find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
