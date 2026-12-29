@@ -229,14 +229,14 @@ export async function linkedLeagues(admin: Admin, userId: string) {
 /** League History for a linked ESPN league, using its saved login. The login goes server to server and never to the browser. */
 export async function leagueHistory(admin: Admin, userId: string, body: any): Promise<{ status: number; body: any }> {
   const call = String(body.call ?? ""), info = await leagueInfo(admin, userId, String(body.teamId ?? ""));
-  if (!info || info.platform !== "espn" || !["load", "refresh", "moves"].includes(call)) return { status: 400, body: { error: "That league isn't linked to your account." } };
+  if (!info || info.platform !== "espn" || !["load", "refresh", "moves", "detail"].includes(call)) return { status: 400, body: { error: "That league isn't linked to your account." } };
   const payload: Record<string, unknown> = { action: call };
   if (call === "load") Object.assign(payload, { platform: "espn", league: String(info.externalId) });
   else {
     // only this league's own page, so a saved login can't be pointed at a different league
     const { data: row } = await admin.from("flha_leagues").select("slug").eq("slug", String(body.slug ?? "")).eq("platform", "espn").eq("ext_id", String(info.externalId)).maybeSingle();
     if (!row) return { status: 404, body: { error: "That league link doesn't match your linked league." } };
-    payload.slug = row.slug;
+    payload.slug = row.slug; if (call === "detail") payload.year = Number(body.year);
   }
   const { data: sec } = await admin.from("league_secrets").select("ciphertext").eq("league_id", info.leagueId).maybeSingle();
   if (sec?.ciphertext) Object.assign(payload, await decryptJson<EspnCreds>(sec.ciphertext));
