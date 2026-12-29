@@ -174,6 +174,20 @@ export function nextAlerts(target, ev, sent = {}, opts = {}) {
   return { alerts, sent: s };
 }
 
+// How far along the last games are, from ESPN's short clock text such as "4:12 - 3rd": 0 not started, 1 to 4 by quarter,
+// 2.5 halftime, 5 overtime. The game furthest behind counts. Null when nobody is still playing.
+export function phase(rows) {
+  const left = rows.filter((r) => r.state === 'in' || r.state === 'pre');
+  if (!left.length) return null;
+  return Math.min(...left.map((r) => {
+    if (r.state === 'pre') return 0;
+    const t = String(r.detail ?? '');
+    return /half/i.test(t) ? 2.5 : /\bOT\b|overtime|\dOT/i.test(t) ? 5 : Number(t.match(/\b([1-4])(?:st|nd|rd|th)\b/i)?.[1] ?? 0);
+  }));
+}
+
+// opts.when: 'late' (the default) sends the halftime score, the score as the 4th quarter starts, and lead changes from
+// then on. 'all' sends every lead change. 'final' sends only the result, which the other two send as well.
 // Both sides still have players, so the lead can change hands more than once. sent.lead is where things stood when the
 // person was last told (or when it started), and each change gets its own numbered key.
 const MAX_CHANGES = 12;
@@ -187,6 +201,21 @@ function bothAlerts(target, ev, s, opts) {
     alerts.push(ev.status === 'tied' ? { key: 'final', title: `Final: tied${where}`, text: `${score}. Check your league's tiebreaker.` }
       : { key: 'final', title: `Final: you ${ev.status === 'ahead' ? 'win' : 'lose'}${where}`, text: `${score}. You ${ev.status === 'ahead' ? 'won' : 'lost'} by ${gap}.` });
     return { alerts, sent: s };
+  }
+  const when = opts.when ?? 'late';
+  if (when === 'final') return { alerts, sent: s };
+  if (when !== 'all') {
+    const at = phase(ev.rows);
+    const update = (key, label) => {
+      s[key] = true; s.lead = ev.status;
+      if (key === 'q4' && ev.status === 'tied') s.tie = true;
+      alerts.push({ key, title: `${label}: ${ev.status === 'tied' ? 'tied' : ev.status === 'ahead' ? 'you lead' : 'you trail'}${where}`,
+        text: `${score}.${ev.status === 'tied' ? '' : ` You ${ev.status === 'ahead' ? 'lead' : 'trail'} by ${gap}`} (unofficial).`.replace('. (', ' (') });
+      return { alerts, sent: s };
+    };
+    if (at === 2.5 && !s.half) return update('half', 'Halftime');
+    if (at === null || at < 4) return { alerts, sent: s };
+    if (!s.q4) return update('q4', '4th quarter');
   }
   if (!s.lead) { s.lead = ev.status; return { alerts, sent: s }; }
   if (ev.status === s.lead) return { alerts, sent: s };

@@ -111,7 +111,7 @@ export async function linkedTargets(admin: Admin, now: Date, espn: (path: string
         const target = { side, name: ut.name, need: ev.need };
         // Already ahead when the target starts: no "you take the lead" alert, just the ending.
         const before = have ? have.sent : ev.status === "ahead" && side === "mine" ? { hit: true } : {};
-        const { alerts, sent } = nextAlerts(target, ev, before, { tie: o.tie !== false, close: !!o.close });
+        const { alerts, sent } = nextAlerts(target, ev, before, { tie: o.tie !== false, close: !!o.close, when: o.when });
         const data = { ...target, players: [], rules: {}, opts: {}, auto: { week, watch: watchIds, league: league.name }, live: { ...ev, scores: [me.total, opp.total], overAt, at: now.toISOString() } };
         // Alert first: each one goes out once by its key, so a failed save only means trying again next minute.
         if (alerts.length) pushed += await deliver(admin, alerts.map((a: any) => ({ user_id: ut.user_id, kind: "ptw", title: a.title, lines: [{ team: "", text: a.text }], dedupe_key: `ptw:${id}:${a.key}`, held_until: null, push: true })) as any);
