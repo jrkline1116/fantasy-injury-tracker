@@ -77,15 +77,16 @@ async function siteData() {
   return site.x;
 }
 // ESPN's injury reports, by player. The answer still works without them.
+let newsError = "";
 async function injuryNews(names: string[]) {
   try {
-    const r = await fetch(NEWS, { signal: AbortSignal.timeout(10000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const r = await fetch(NEWS, { headers: { accept: "application/json", "user-agent": "FantasyFootballAssist/1.0" }, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const want = new Map(names.map((n) => [norm(n), n])), out: Record<string, { date: string; text: string }> = {};
     for (const t of (await r.json()).injuries ?? []) for (const i of t.injuries ?? []) {
       const n = want.get(norm(i.athlete?.displayName)); if (n && i.shortComment && !(out[n]?.date > i.date)) out[n] = { date: i.date, text: i.shortComment };
     }
     return out;
-  } catch (e) { console.error("injury news", e); return {}; }
+  } catch (e) { console.error("injury news", e); newsError = String((e as Error)?.message ?? e).slice(0, 120); return {}; }
 }
 async function analyzeAction(admin: Admin, userId: string, limit: number, teamId: string, tz: string) {
   if (!Deno.env.get("ANTHROPIC_API_KEY")) return json({ error: "The Claude API key hasn't been added yet.", code: "no_key" }, 503);
@@ -95,7 +96,8 @@ async function analyzeAction(admin: Admin, userId: string, limit: number, teamId
   const r: any = analyze(L, await siteData());
   const others = r.finds.flatMap((f: any) => [...(f.mine ?? []), ...(f.free ?? [])].flatMap((d: any) => [d.matchup?.qb, ...(d.matchup?.other ?? []).map((o: any) => o.qb)]));
   const people = [...r.lineup, ...r.finds.flatMap((f: any) => [f.in, f.out, f.q, f.late, f.early, f.pickup, f.over, f.drop, f.p])].filter(Boolean).map((p: any) => p.name);
-  const x = facts(r, await injuryNews([...new Set([...people, ...others].filter(Boolean))] as string[]), tz);
+  newsError = ""; const news = await injuryNews([...new Set([...people, ...others].filter(Boolean))] as string[]);
+  const x = facts(r, news, tz);
   const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([VERSION, model, teamId, x]))))].map((b) => b.toString(16).padStart(2, "0")).join("");
   const { data: old, error: oldError } = await admin.from("ask_questions").select("answer").eq("user_id", userId).eq("facts_hash", hash).eq("status", "answered").order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (oldError) throw oldError;
@@ -110,7 +112,7 @@ async function analyzeAction(admin: Admin, userId: string, limit: number, teamId
     const ai = await explain({ facts: x, model, call: claude, usage }), spent = cost(model, usage);
     await save({ status: ai ? "answered" : "no_answer", cost_usd: spent, ...(ai ? { answer: JSON.stringify(ai), facts_hash: hash } : {}) });
     if (!ai) return json({ error: "The AI's answer didn't check out against the facts, so it isn't shown. The suggestions below still stand.", code: "unsupported", left: turn.left }, 502);
-    return json({ ok: true, r, ai, cost: spent, left: turn.left });
+    return json({ ok: true, r, ai, cost: spent, left: turn.left, reports: Object.keys(news).length, ...(newsError ? { newsError } : {}) });
   } catch (e) {
     const known = e instanceof AskError && /^api_4/.test(e.code);
     await save({ status: "error", error: (e as Error).message?.slice(0, 300), ...(known ? { cost_usd: cost(model, usage) } : {}) });
