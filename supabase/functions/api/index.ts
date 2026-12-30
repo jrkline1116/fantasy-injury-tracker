@@ -7,7 +7,7 @@
 //   syncLeagueNow / releaseClaim / unlinkTeam   league sync (Sleeper + ESPN + Yahoo)
 //   yahooStart / yahooLeagues                    Yahoo sign-in and league list
 //   takenPlayers                                  rostered D/STs and RBs in your linked leagues (Defense and Handcuff pages)
-//   analyze                                       one linked ESPN team, its opponent and free agents (Analyze page)
+//   analyze                                       one linked team, its opponent and free agents (Analyze page)
 //   linkedLeagues / leagueHistory                 League History for leagues linked to your account
 //   deleteAccount                                 erase the account and everything tied to it
 //   playerNews                                    latest news blurbs for one player (injury report details)
@@ -79,7 +79,7 @@ Deno.serve(async (req) => {
       case "leagueForInvite": return json(await leagueForInvite(admin, user.id, String(body.code ?? "")));
       case "claimTeam": return json({ teamId: await claimTeam(admin, user.id, String(body.leagueTeamId), { code: String(body.code ?? "") }) });
       case "leagueInfo": return json(await leagueInfo(admin, user.id, String(body.teamId)));
-      case "linkedLeagues": return json(await linkedLeagues(admin, user.id));
+      case "linkedLeagues": return json(await linkedLeagues(admin, user.id, body.everyTeam === true));
       case "leagueHistory": { const r = await leagueHistory(admin, user.id, body); return json(r.body, r.status); }
       case "analyze": return json(await analyzeTeam(admin, user.id, String(body.teamId ?? "")));
       case "takenPlayers": return json(await takenPlayers(admin, user.id));

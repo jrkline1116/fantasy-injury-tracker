@@ -2,6 +2,7 @@
 // league-mates claim their team through an invite link, claimed teams stay in sync.
 import { addPlayersToTeam, deliver, inChunks, normName, normTeam, type Admin } from "./core.ts";
 import { freeAgentFilter, fromEspn, quarterbackFilter } from "./analyze-espn.js";
+import { fromSleeper } from "./analyze-sleeper.js";
 
 /* ---------- secrets (ESPN cookies) ---------- */
 async function secretKey(): Promise<CryptoKey> {
@@ -219,12 +220,12 @@ export async function fetchSleeperWeek(admin: Admin, league: any, week: number):
   return out;
 }
 
-/** Your linked leagues, for League History's list (not Yahoo). */
-export async function linkedLeagues(admin: Admin, userId: string) {
+/** Your linked leagues (not Yahoo). One entry per league for League History, or every team you have with everyTeam. */
+export async function linkedLeagues(admin: Admin, userId: string, everyTeam = false) {
   const { data, error } = await admin.from("user_teams").select("id,name,league_teams(leagues(name,platform,external_id))").eq("user_id", userId).not("league_team_id", "is", null).order("sort").order("created_at");
   if (error) throw error;
   const seen = new Set<string>();
-  return { leagues: ((data ?? []) as any[]).map((u) => ({ u, l: u.league_teams?.leagues })).filter(({ l }) => l && l.platform !== "yahoo" && !seen.has(l.platform + l.external_id) && seen.add(l.platform + l.external_id))
+  return { leagues: ((data ?? []) as any[]).map((u) => ({ u, l: u.league_teams?.leagues })).filter(({ l }) => l && l.platform !== "yahoo" && (everyTeam || !seen.has(l.platform + l.external_id)) && seen.add(l.platform + l.external_id))
     .map(({ u, l }) => ({ teamId: u.id, team: u.name, league: l.name, platform: l.platform, externalId: l.external_id })) };
 }
 
@@ -248,12 +249,21 @@ export async function leagueHistory(admin: Admin, userId: string, body: any): Pr
   return { status: r.status, body: out };
 }
 
-/** Everything the Analyze page needs for one of your own linked ESPN teams, read live. Nothing is saved. */
+/** Everything the Analyze page needs for one of your own linked teams (ESPN or Sleeper), read live. Nothing is saved. */
 export async function analyzeTeam(admin: Admin, userId: string, teamId: string) {
   const { data: ut } = await admin.from("user_teams").select("league_teams(external_team_id, leagues(id,platform,external_id,season))").eq("id", teamId).eq("user_id", userId).maybeSingle();
   const lt = (ut as any)?.league_teams, league = lt?.leagues;
   if (!league) throw new Error("That team isn't linked to your account.");
-  if (league.platform !== "espn") throw new Error("Analyze only works with ESPN leagues for now.");
+  if (league.platform === "sleeper") {
+    const now = await sleeperGet("/state/nfl"), week = Number(now.week), id = league.external_id;
+    if (now.season_type !== "regular" || !week || String(now.season) !== String(league.season)) throw new Error("There's no regular-season week to analyze right now.");
+    // Sleeper's own app uses this address for projections. It isn't in their public API docs, so it could change.
+    const spots = ["QB", "RB", "WR", "TE", "K", "DEF"].map((p) => `position[]=${p}`).join("&");
+    const [info, rosters, users, matchups, proj] = await Promise.all([sleeperGet(`/league/${id}`), sleeperGet(`/league/${id}/rosters`), sleeperGet(`/league/${id}/users`), sleeperGet(`/league/${id}/matchups/${week}`),
+      fetch(`https://api.sleeper.app/projections/nfl/${league.season}/${week}?season_type=regular&${spots}`).then((r) => { if (!r.ok) throw new Error("Sleeper's projections aren't loading right now. Try again in a few minutes."); return r.json(); })]);
+    return fromSleeper({ league: info, rosters: rosters ?? [], users: users ?? [], matchups: matchups ?? [], proj, week }, lt.external_team_id);
+  }
+  if (league.platform !== "espn") throw new Error("Analyze works with ESPN and Sleeper leagues.");
   const { data: sec } = await admin.from("league_secrets").select("ciphertext").eq("league_id", league.id).maybeSingle();
   const creds = sec?.ciphertext ? await decryptJson<EspnCreds>(sec.ciphertext) : {};
   const d = await espnGet(league.external_id, league.season, creds, "view=mSettings&view=mTeam&view=mRoster&view=mMatchupScore&view=mStatus"), week = d.scoringPeriodId;
