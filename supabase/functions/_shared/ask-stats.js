@@ -132,7 +132,7 @@ export function lookup(db, req) {
   const warnings = rows.flatMap((r, i) => small(p, r, table.counts[i]));
   if (passers) {
     const shared = games.filter((g) => rows.filter((r) => r.passer && r.set.includes(g)).length > 1).map((g) => g.week);
-    if (shared.length) warnings.push(`Both quarterbacks threw passes in ${wk(shared)}, so that week counts for each of them. Targets are credited to whoever threw the ball.`);
+    if (shared.length) warnings.push(`Both quarterbacks threw passes in ${wk(shared)}, so ${new Set(shared).size > 1 ? "those weeks count" : "that week counts"} for each of them. Targets are credited to whoever threw the ball.`);
   }
   const used = new Set(rows.flatMap((r) => r.set.map((g) => g.week)));
   const notes = [];

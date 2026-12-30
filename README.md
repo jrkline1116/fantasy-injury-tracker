@@ -186,14 +186,15 @@ Game-day inactives show up once ESPN marks those players Out, usually within min
 
 Free. The Supabase free tier covers this comfortably (one run per minute is about 43,000 function calls a month; the free tier includes 500,000). Free Supabase projects can be paused after a stretch of inactivity. Opening the app regularly helps; if it ever pauses, restore it from the Supabase dashboard in one click.
 
-## Ask tab (private beta)
+## Ask tab
 
-`supabase/functions/ask` answers player-stat questions. Claude picks the lookup and writes the sentence; `_shared/ask-stats.js` does all the math, and a sentence with a number or ratio that isn't in the table is replaced. The page and the stats file live in `fantasy-football-assist/ask/`.
+`supabase/functions/ask` answers player-stat questions. Claude picks the lookup and writes the sentence; `_shared/ask-stats.js` does all the math, and a sentence with a number or ratio that isn't in the table is replaced. The page and the stats file live in `fantasy-football-assist/ask/`, which has its own copy of `ask-stats.js` for the example answers page. Change both together.
 
-1. Run `022_ask.sql`, then add a row to `ask_access` for each person allowed in (the SQL is at the top of that file).
+1. Run `022_ask.sql`, then `023_ask_open.sql`.
 2. Add the Edge Function secret `ANTHROPIC_API_KEY`.
 3. `npx supabase functions deploy ask`
+4. Open it to everyone signed in: `update ask_settings set open = true;`
 
-Limits: `ask_access.daily_limit` per person, `ask_settings.monthly_cap_usd` for everyone together. Usage per person: `select * from ask_usage;`. Turn it off: `update ask_settings set enabled = false;`. To switch models, set `ask_settings.model` to one listed in `PRICES` in `_shared/ask-ai.js`.
+Limits, all in the database: `ask_settings.monthly_cap_usd` for everyone together, `ask_settings.open_daily_limit` per person, and a row in `ask_access` to give one person a different daily limit (0 blocks them). Spending by month: `select * from ask_spend;`. Usage per person: `select * from ask_usage;`. Turn it off: `update ask_settings set enabled = false;`. To switch models, set `ask_settings.model` to one listed in `PRICES` in `_shared/ask-ai.js`.
 
 Tests: `node --test supabase/tests/ask.test.mjs`
