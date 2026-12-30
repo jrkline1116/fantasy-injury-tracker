@@ -65,6 +65,7 @@ async function today(admin: Admin, userId: string) {
 }
 
 /* ---------- Analyze ---------- */
+const zone = (z: unknown) => { try { return new Intl.DateTimeFormat("en-US", { timeZone: String(z) }).resolvedOptions().timeZone; } catch { return "America/New_York"; } };
 const SITE = Deno.env.get("ANALYZE_DATA_URL") ?? "https://raw.githubusercontent.com/jrkline1116/fantasy-football-assist/main/";
 const NEWS = Deno.env.get("ANALYZE_NEWS_URL") ?? "https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries";
 let site: { at: number; x: any } | null = null;
@@ -86,7 +87,7 @@ async function injuryNews(names: string[]) {
     return out;
   } catch (e) { console.error("injury news", e); return {}; }
 }
-async function analyzeAction(admin: Admin, userId: string, limit: number, teamId: string) {
+async function analyzeAction(admin: Admin, userId: string, limit: number, teamId: string, tz: string) {
   if (!Deno.env.get("ANTHROPIC_API_KEY")) return json({ error: "The Claude API key hasn't been added yet.", code: "no_key" }, 503);
   const { data: settings, error } = await admin.from("ask_settings").select("model").single(); if (error) throw error;
   const model = settings.model as keyof typeof PRICES; if (!PRICES[model]) return json({ error: "The AI is set to a model it has no price for.", code: "model" }, 503);
@@ -94,7 +95,7 @@ async function analyzeAction(admin: Admin, userId: string, limit: number, teamId
   const r: any = analyze(L, await siteData());
   const others = r.finds.flatMap((f: any) => [...(f.mine ?? []), ...(f.free ?? [])].flatMap((d: any) => [d.matchup?.qb, ...(d.matchup?.other ?? []).map((o: any) => o.qb)]));
   const people = [...r.lineup, ...r.finds.flatMap((f: any) => [f.in, f.out, f.q, f.late, f.early, f.pickup, f.over, f.drop, f.p])].filter(Boolean).map((p: any) => p.name);
-  const x = facts(r, await injuryNews([...new Set([...people, ...others].filter(Boolean))] as string[]));
+  const x = facts(r, await injuryNews([...new Set([...people, ...others].filter(Boolean))] as string[]), tz);
   const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([VERSION, model, teamId, x]))))].map((b) => b.toString(16).padStart(2, "0")).join("");
   const { data: old, error: oldError } = await admin.from("ask_questions").select("answer").eq("user_id", userId).eq("facts_hash", hash).eq("status", "answered").order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (oldError) throw oldError;
@@ -136,7 +137,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, through: through(db), dailyLimit: access.daily_limit, month: await month(admin, user.id) });
     }
     if (body.action === "limits") return json({ ok: true, dailyLimit: access.daily_limit, left: Math.max(0, access.daily_limit - await today(admin, user.id)) });
-    if (body.action === "analyze") return await analyzeAction(admin, user.id, access.daily_limit, String(body.teamId ?? ""));
+    if (body.action === "analyze") return await analyzeAction(admin, user.id, access.daily_limit, String(body.teamId ?? ""), zone(body.tz));
     if (body.action !== "ask") return json({ error: "Unknown action." }, 400);
 
     const question = String(body.question ?? "").replace(/\s+/g, " ").trim();
