@@ -188,7 +188,7 @@ Free. The Supabase free tier covers this comfortably (one run per minute is abou
 
 ## Ask tab (private beta)
 
-`supabase/functions/ask` answers player-stat questions. Claude picks the lookup and writes the sentence; `_shared/ask-stats.js` does all the math, and a sentence with a number or ratio that isn't in the table is replaced. The page and the stats file live in `fantasy-football-assist/ask/`.
+`supabase/functions/ask` answers questions about player stats and fantasy defenses (by opposing quarterback, or which defense has the better matchup), with a list of key players who were out. Claude picks the lookup and writes the sentence; `_shared/ask-stats.js` does all the math, and a sentence with a number or ratio that isn't in the table is replaced. The page and the stats file live in `fantasy-football-assist/ask/`.
 
 1. Run `022_ask.sql`, then add a row to `ask_access` for each person allowed in (the SQL is at the top of that file).
 2. Add the Edge Function secret `ANTHROPIC_API_KEY`.
@@ -196,4 +196,4 @@ Free. The Supabase free tier covers this comfortably (one run per minute is abou
 
 Limits: `ask_access.daily_limit` per person, `ask_settings.monthly_cap_usd` for everyone together. Usage per person: `select * from ask_usage;`. Turn it off: `update ask_settings set enabled = false;`. To switch models, set `ask_settings.model` to one listed in `PRICES` in `_shared/ask-ai.js`.
 
-Tests: `node --test supabase/tests/ask.test.mjs`
+Tests: `node --test supabase/tests/ask.test.mjs supabase/tests/ask-defense.test.mjs`
