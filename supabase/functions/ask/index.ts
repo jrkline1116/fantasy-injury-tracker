@@ -101,7 +101,7 @@ async function analyzeAction(admin: Admin, userId: string, limit: number, teamId
   if (oldError) throw oldError;
   if (old?.answer) return json({ ok: true, r, ai: JSON.parse(old.answer), saved: true, left: Math.max(0, limit - await today(admin, userId)) });
 
-  const { data: turn, error: beginError } = await admin.rpc("ask_begin", { p_user: userId, p_question: `Analyze ${x.myTeam}, Week ${x.week}`, p_model: model, p_reserve: analyzeReserve(model) });
+  const { data: turn, error: beginError } = await admin.rpc("ask_begin", { p_user: userId, p_question: `Analyze ${x.yourTeam}, Week ${x.week}`, p_model: model, p_reserve: analyzeReserve(model) });
   if (beginError) throw beginError;
   if (!turn.ok) return json({ error: SAY[turn.code] ?? "Not available right now.", code: turn.code }, turn.code === "no_access" ? 403 : 429);
   const usage = { in: 0, out: 0 };
