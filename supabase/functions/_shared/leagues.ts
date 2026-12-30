@@ -1,6 +1,7 @@
 // League sync: Sleeper + ESPN + Yahoo. One person links a league, every team is pulled in,
 // league-mates claim their team through an invite link, claimed teams stay in sync.
 import { addPlayersToTeam, deliver, inChunks, normName, normTeam, type Admin } from "./core.ts";
+import { freeAgentFilter, fromEspn, quarterbackFilter } from "./analyze-espn.js";
 
 /* ---------- secrets (ESPN cookies) ---------- */
 async function secretKey(): Promise<CryptoKey> {
@@ -110,9 +111,10 @@ export function normSwid(swid?: string) {
   return s.startsWith("{") ? s : `{${s}}`;
 }
 const ESPN_HOSTS = ["https://lm-api-reads.fantasy.espn.com", "https://fantasy.espn.com"];
-async function espnGet(leagueId: string, season: number, creds: EspnCreds, views = "view=mTeam&view=mRoster&view=mSettings") {
+async function espnGet(leagueId: string, season: number, creds: EspnCreds, views = "view=mTeam&view=mRoster&view=mSettings", filter?: unknown) {
   const path = `/apis/v3/games/ffl/seasons/${season}/segments/0/leagues/${leagueId}?${views}`;
   const headers: Record<string, string> = { accept: "application/json", "user-agent": "FantasyInjuryTracker/1.0" };
+  if (filter) headers["x-fantasy-filter"] = JSON.stringify(filter);
   if (creds.espn_s2 && creds.swid) headers.cookie = `espn_s2=${creds.espn_s2}; SWID=${creds.swid}`;
   const tried: string[] = [];
   for (const host of ESPN_HOSTS) {
@@ -244,6 +246,20 @@ export async function leagueHistory(admin: Admin, userId: string, body: any): Pr
   const out = await r.json().catch(() => ({ error: "Something went wrong." }));
   if (out.private) out.error = "ESPN didn't accept the saved login for this league. Reconnect it on the Injury page, then try again.";
   return { status: r.status, body: out };
+}
+
+/** Everything the Analyze page needs for one of your own linked ESPN teams, read live. Nothing is saved. */
+export async function analyzeTeam(admin: Admin, userId: string, teamId: string) {
+  const { data: ut } = await admin.from("user_teams").select("league_teams(external_team_id, leagues(id,platform,external_id,season))").eq("id", teamId).eq("user_id", userId).maybeSingle();
+  const lt = (ut as any)?.league_teams, league = lt?.leagues;
+  if (!league) throw new Error("That team isn't linked to your account.");
+  if (league.platform !== "espn") throw new Error("Analyze only works with ESPN leagues for now.");
+  const { data: sec } = await admin.from("league_secrets").select("ciphertext").eq("league_id", league.id).maybeSingle();
+  const creds = sec?.ciphertext ? await decryptJson<EspnCreds>(sec.ciphertext) : {};
+  const d = await espnGet(league.external_id, league.season, creds, "view=mSettings&view=mTeam&view=mRoster&view=mMatchupScore&view=mStatus"), week = d.scoringPeriodId;
+  const pool = (filter: unknown) => espnGet(league.external_id, league.season, creds, `view=kona_player_info&scoringPeriodId=${week}`, filter);
+  const [free, qbs] = await Promise.all([pool(freeAgentFilter(week)), pool(quarterbackFilter())]);
+  return fromEspn(d, free, qbs, lt.external_team_id);
 }
 
 /** Which defenses and running backs are rostered in each of a person's linked leagues (not Yahoo). */
