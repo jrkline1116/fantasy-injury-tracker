@@ -2,6 +2,7 @@
 //   Players + depth charts (Sleeper)   once a day
 //   Schedule (ESPN scoreboard)         every 3 hours
 //   Injury statuses (ESPN)             every 2 min near games, every 15 min otherwise
+//   Free agent pickups                 right after each injury check
 //   Held quiet-hours alerts            every run
 //   Pre-game check                     every run when games are close
 //   Bye-week warning                   every 30 min (sends Thursday 9am local)
@@ -11,6 +12,7 @@ import { pointsToWin } from "../_shared/ptw.ts";
 import { linkedTargets } from "../_shared/ptw-linked.ts";
 import { syncLeague } from "../_shared/leagues.ts";
 import { parsePractice, practiceDigest, savePractice } from "../_shared/practice.ts";
+import { pickupAlerts } from "../_shared/pickups.ts";
 import { weeklyJob } from "../_shared/weekly.ts";
 import {
   adminClient, newsAlerts, byeLines, deliver, fetchAll, inChunks, json, loadUser, loadWatchers,
@@ -84,7 +86,11 @@ Deno.serve(async (req) => {
   const games = gamesData ?? [];
   const hot = games.some((g) => { const k = new Date(g.kickoff).getTime(); return k - now.getTime() < 3 * 3600e3 && now.getTime() - k < 4 * 3600e3; });
 
-  if (due("injuries", hot ? 2 : 15)) await run("injuries", async () => pollInjuries(admin, now, !state.ran.injuries, await weekContext(admin, now)));
+  if (due("injuries", hot ? 2 : 15)) {
+    const week = await weekContext(admin, now);
+    await run("injuries", () => pollInjuries(admin, now, !state.ran.injuries, week));
+    if (state.ran.injuries) await run("pickups", () => pickupAlerts(admin, now, week));
+  }
   await run("held", () => sendHeld(admin, now));
   if (games.some((g) => { const m = (new Date(g.kickoff).getTime() - now.getTime()) / 60000; return m > 0 && m <= 125; })) {
     await run("pregame", () => pregame(admin, now, games));

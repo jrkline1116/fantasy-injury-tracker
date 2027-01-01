@@ -68,12 +68,12 @@ export async function inChunks<T>(ids: string[], q: (ids: string[]) => PromiseLi
 export type Settings = {
   user_id: string; mode: string; tx_on: boolean; tx_minutes: number; upside: boolean; bye: boolean;
   quiet_on: boolean; quiet_start: string; quiet_end: string; timezone: string;
-  news?: boolean; practice?: boolean; hold_monday?: boolean; waiver?: boolean; last_weekly?: string | null;
+  news?: boolean; practice?: boolean; hold_monday?: boolean; waiver?: boolean; pickups?: boolean; last_weekly?: string | null;
 };
 export const defaultSettings = (user_id: string): Settings => ({
   user_id, mode: "all", tx_on: true, tx_minutes: 10, upside: true, bye: true,
   quiet_on: true, quiet_start: "22:00", quiet_end: "07:00", timezone: "America/Phoenix",
-  news: true, practice: true, hold_monday: true, waiver: true, last_weekly: null,
+  news: true, practice: true, hold_monday: true, waiver: true, pickups: false, last_weekly: null,
 });
 export function localClock(tz: string, d = new Date()): { min: number; weekday: string } {
   let parts: Intl.DateTimeFormatPart[];
