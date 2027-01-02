@@ -37,7 +37,7 @@ async function mailCheck(admin: ReturnType<typeof adminClient>, mail: any, now: 
       admin.from("job_state").select("info").eq("key", "signin_mail").maybeSingle()]);
     if (count.error) throw count.error;
     if (failed.error) throw failed.error;
-    const r = decideMail(mail, when, count.data ?? 0, failed.data?.info?.failed_at, now);
+    const r = decideMail(mail, when, count.data ?? 0, failed.data?.info, now);
     const reached = r.send ? await push(r.send, "signin-mail") : 0;
     return { mail: reached ? r.told : r.mail, total: r.total, sent: r.send?.title ?? null };
   } catch (e) { console.error("sign-in email check", e); return { mail, total: null, sent: null }; }

@@ -12,13 +12,22 @@ $$;
 revoke all on function public.signin_emails_sent(timestamptz, timestamptz) from public, anon, authenticated;
 grant execute on function public.signin_emails_sent(timestamptz, timestamptz) to service_role;
 
--- The sign-in form calls this when an email couldn't be sent. Anyone can call it, so it takes no input,
--- saves only a time, and writes at most once a minute. The worst a prankster can do is cause one false alert every 6 hours.
-create or replace function public.signin_email_failed() returns void
-language sql volatile security definer set search_path = '' as $$
-  insert into public.job_state as j (key, ran_at, info) values ('signin_mail', now(), jsonb_build_object('failed_at', now()))
+-- The sign-in form calls this when an email couldn't be sent. True means today's limit is the likely cause, so the form can say
+-- when to try again. Anyone can call it, so it takes no input and writes at most once a minute. The worst a prankster can do
+-- is cause one false alert every 6 hours. Resend's day starts at midnight UTC. 80 matches WARN in _shared/mail-rules.js.
+create or replace function public.signin_email_failed() returns boolean
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  today timestamptz := date_trunc('day', now(), 'UTC');
+  mail jsonb := (select info->'mail' from public.job_state where key = 'watch');
+  upto timestamptz := (mail->>'upto')::timestamptz;
+  counted int := case when upto >= today then coalesce((mail->>'total')::int, 0) else 0 end;
+  capped boolean := counted + public.signin_emails_sent(greatest(upto, today), now()) >= 80;
+begin
+  insert into public.job_state as j (key, ran_at, info) values ('signin_mail', now(), jsonb_build_object('failed_at', now(), 'capped', capped))
   on conflict (key) do update set ran_at = excluded.ran_at, info = excluded.info
   where j.ran_at is null or j.ran_at < now() - interval '1 minute';
-$$;
+  return capped;
+end $$;
 revoke all on function public.signin_email_failed() from public;
 grant execute on function public.signin_email_failed() to anon, authenticated;
